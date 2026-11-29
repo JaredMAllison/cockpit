@@ -16,6 +16,7 @@ const PULSE_PERIOD = 1.6;           // seconds, hostiles only
 const TILE_FPS = 10;                // tiles stay live, but cheap
 const PICK_PX = 14;                 // click tolerance in screen pixels
 const VIEW = 1.45;                  // half-height of the view in world units at zoom 1
+const LABEL_PX = 40;                // label sprite height on screen in CSS pixels (text is ~half)
 
 function labelSprite(text, color) {
   const c = document.createElement('canvas');
@@ -27,10 +28,12 @@ function labelSprite(text, color) {
   g.fillText(String(text).slice(0, 42), 4, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, sizeAttenuation: false, depthTest: false });
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const s = new THREE.Sprite(mat);
   s.center.set(-0.04, 0.5);          // anchor at the left, just right of the dot
-  s.scale.set(0.5, 0.0625, 1);       // viewport-relative: constant size on screen
+  // An orthographic camera ignores sizeAttenuation, so the render loop sizes
+  // every label in screen pixels each frame (see sizeLabels).
+  s.userData.label = true;
   s.renderOrder = 10;
   return s;
 }
@@ -70,7 +73,7 @@ export function createScene(canvas, { onSelect } = {}) {
   selHalo.visible = false;
   scene.add(selHalo);
 
-  let points = [], dots = [], pulsing = [];
+  let points = [], dots = [], pulsing = [], labels = [];
   let targetZoom = 1, live = true, raf = 0, lastFrame = 0, disposed = false;
   const panTarget = new THREE.Vector2(0, 0);
 
@@ -85,12 +88,13 @@ export function createScene(canvas, { onSelect } = {}) {
   function update(next, opts = {}) {
     clearDynamic();
     points = next || [];
-    dots = []; pulsing = [];
+    dots = []; pulsing = []; labels = [];
     for (const r of opts.rings || []) dynamic.add(ringLoop(r, 0x2f7f8f, 0.55));
     for (const a of opts.anchors || []) {
       const s = labelSprite(a.name, '#7fa7b5');
       s.position.set(a.x, a.y + 0.25, 1);
-      dynamic.add(s);
+      s.userData.always = false;
+      dynamic.add(s); labels.push(s);
     }
     const Holo = window.Holo;
     for (const p of points) {
@@ -106,7 +110,8 @@ export function createScene(canvas, { onSelect } = {}) {
       if (p.label || isSel) {
         const s = labelSprite(p.label || p.id, st.color);
         s.position.set(p.x, p.y, 1);
-        dynamic.add(s);
+        s.userData.always = isSel;   // the selected contact stays labelled even in a tile
+        dynamic.add(s); labels.push(s);
       }
     }
     const sel = points.find(p => p.id === opts.selected);
@@ -205,6 +210,10 @@ export function createScene(canvas, { onSelect } = {}) {
     for (const m of dots) m.scale.setScalar(m.userData.size * grow);
     for (const m of pulsing) m.scale.setScalar(m.userData.size * grow * pulse);
     selHalo.scale.setScalar(grow);
+    // Labels: a fixed pixel height at any zoom. In a tile only the selected
+    // contact keeps its label, so a small view stays readable instead of a smear.
+    const h = LABEL_PX * worldPerPx();
+    for (const s of labels) { s.visible = live || s.userData.always; s.scale.set(h * 8, h, 1); }
     renderer.render(scene, camera);
   }
   raf = requestAnimationFrame(frame);

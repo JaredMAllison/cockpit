@@ -45,6 +45,14 @@
 - TTF calendar week view (iframe)
 - Project dashboard panel
 
+## Unreleased: holotable screen v1 (dev only)
+- `holotable.html`: one screen (marlin-adr-080). Hero plus three live tiles: Spellbook, Engagement, Battle plan, Reader. Windows are positioned, never remounted, so swapping keeps the Spellbook session. Only an operator click moves the hero.
+- Engagement map: distance from centre is time (overdue innermost, sensor ring, derelicts in an outer band). Battle plan: contacts clustered by project. three.js 0.170.0, pinned, through an import map; continuous zoom, drag pan, click to select, pulsing hostiles.
+- Intel on select, brief first, with the measured `why`; ELABORATE opens the note in the Reader. Note text is rendered as text only, never markup.
+- Top bar: mode switcher, derelict and inbox counts, service health. A failed poll keeps the last map and marks it STALE.
+- Pure logic in `holotable-ui/{model,windows,intel}.js`, tested with `node --test tests-js/`.
+- `index.html` and prod are unchanged.
+
 ## Unreleased: holotable backend v1
 - `GET /api/holotable`: contacts (hostile, move, blip, body, unplotted, each with its `why`), forecast and flotsam, derived live from Marlin and the vault. Stale-flagged when Marlin is unreachable.
 - `GET /api/holotable/intel/<note>`: a note's link neighborhood (out and in links), brief first. Path-guarded.
