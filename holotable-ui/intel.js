@@ -62,7 +62,16 @@
     return blocks;
   }
 
-  const api = { noteUrl, briefLines, markdownBlocks };
+  // The line the Scan button copies. Spellbook is a bash shell that may not
+  // have Claude running, so the line may be pasted straight into bash: only
+  // a plain task id (letters, digits, '-', '_') gets one, never a path, a
+  // space or a shell character.
+  const SCANNABLE = /^Tasks\/[A-Za-z0-9_-]+$/;
+  function scanCommand(id) {
+    return typeof id === 'string' && SCANNABLE.test(id) ? `/marlin-scan ${id}.md` : null;
+  }
+
+  const api = { noteUrl, briefLines, markdownBlocks, scanCommand };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

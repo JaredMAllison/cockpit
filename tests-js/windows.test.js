@@ -1,12 +1,12 @@
 // Hero/tile window state. Only the operator moves the hero (marlin-adr-005, marlin-adr-080).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { initialWindows, windowsReducer: r } = require('../holotable-ui/windows.js');
+const { initialWindows, arrangement, windowsReducer: r } = require('../holotable-ui/windows.js');
 
 test('starts with Spellbook as hero and three live tiles', () => {
   assert.deepEqual(initialWindows(),
     { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null,
-      readerTrail: [], selTrail: [] });
+      readerTrail: [], selTrail: [], scan: null });
 });
 
 test('activating a tile swaps it with the hero, keeping three tiles', () => {
@@ -110,4 +110,47 @@ test('following a link to the note already open adds no step', () => {
   let s = r(initialWindows(), { type: 'openReader', noteId: 'n1' });
   s = r(s, { type: 'followLink', noteId: 'n1' });
   assert.deepEqual(s.readerTrail, []);
+});
+
+// Scan view: Spellbook and the Reader share the hero space. Only the operator
+// enters or leaves it, and leaving puts the windows back as they were.
+test('startScan splits the hero space: spellbook and reader, maps in tiles', () => {
+  const s = r(initialWindows(), { type: 'startScan', noteId: 'Tasks/a' });
+  assert.deepEqual(arrangement(s), { heroes: ['spellbook', 'reader'], tiles: ['engagement', 'battle'] });
+  assert.equal(s.readerNote, 'Tasks/a');
+});
+
+test('endScan restores the arrangement from before the scan; the reader keeps the note', () => {
+  let s = r(initialWindows(), { type: 'activate', window: 'battle' });
+  const before = arrangement(s);
+  s = r(r(s, { type: 'startScan', noteId: 'Tasks/a' }), { type: 'endScan' });
+  assert.deepEqual(arrangement(s), before);
+  assert.equal(s.readerNote, 'Tasks/a');
+  assert.equal(s.scan, null);
+});
+
+test('a second startScan switches the note but keeps the original arrangement', () => {
+  let s = r(initialWindows(), { type: 'activate', window: 'engagement' });
+  const before = arrangement(s);
+  s = r(r(r(s, { type: 'startScan', noteId: 'Tasks/a' }), { type: 'startScan', noteId: 'Tasks/b' }), { type: 'endScan' });
+  assert.deepEqual(arrangement(s), before);
+  assert.equal(s.readerNote, 'Tasks/b');
+});
+
+test('a data refresh never ends scan view; endScan when not scanning changes nothing', () => {
+  const s = r(initialWindows(), { type: 'startScan', noteId: 'Tasks/a' });
+  assert.equal(r(s, { type: 'dataRefreshed' }), s);
+  const q = initialWindows();
+  assert.equal(r(q, { type: 'endScan' }), q);
+});
+
+test('activating a map tile during a scan ends scan view, then promotes it', () => {
+  let s = r(initialWindows(), { type: 'startScan', noteId: 'Tasks/a' });
+  s = r(s, { type: 'activate', window: 'battle' });
+  assert.equal(s.scan, null);
+  assert.equal(arrangement(s).heroes[0], 'battle');
+});
+
+test('arrangement outside a scan is the hero and three tiles', () => {
+  assert.deepEqual(arrangement(initialWindows()), { heroes: ['spellbook'], tiles: ['engagement', 'battle', 'reader'] });
 });

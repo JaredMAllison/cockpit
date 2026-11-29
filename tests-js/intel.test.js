@@ -1,7 +1,7 @@
 // Intel and Reader helpers. Note text is untrusted: these return plain data, never markup.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { noteUrl, briefLines, markdownBlocks } = require('../holotable-ui/intel.js');
+const { noteUrl, briefLines, markdownBlocks, scanCommand } = require('../holotable-ui/intel.js');
 
 test('noteUrl encodes each path segment, keeping the slashes', () => {
   assert.equal(noteUrl('/api/holotable/intel', 'Tasks/a b — c'),
@@ -55,4 +55,12 @@ test('markdownBlocks: an unclosed fence or empty input does not throw', () => {
   assert.deepEqual(markdownBlocks(''), []);
   assert.equal(markdownBlocks('```\ncode').at(-1).type, 'code');
   assert.deepEqual(markdownBlocks(null), []);
+});
+
+// The copied line may be pasted straight into bash (Spellbook is a shell that
+// may not have Claude running), so only plain task ids get one.
+test('scanCommand builds the paste line for a plain task id only', () => {
+  assert.equal(scanCommand('Tasks/call-the-dentist'), '/marlin-scan Tasks/call-the-dentist.md');
+  for (const bad of ['Tasks/../x', 'Tasks/a b', 'Tasks/x;rm', 'Projects/x', 'Tasks/', '', null, undefined, 42])
+    assert.equal(scanCommand(bad), null);
 });
