@@ -114,8 +114,10 @@
     return PALETTE[layer] || PALETTE.unplotted;
   }
 
-  function forecastText(payload) {
-    if (!payload || !payload.forecast) return 'WAITING FOR MAP';
+  function forecastText(payload, error) {
+    if (!payload || !payload.forecast) {
+      return error ? `MAP UNREACHABLE: ${error.message || error}` : 'WAITING FOR MAP';
+    }
     const f = payload.forecast;
     let text = f.in_range === 0
       ? 'NO CONTACTS IN RANGE'
@@ -124,7 +126,15 @@
     return text;
   }
 
-  const api = { seededAngle, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  // Mode is operator-declared (marlin-adr-005), so the screen must show what
+  // Marlin actually holds. A click shows at once, but only until the next poll
+  // answers: a failed POST or a change made elsewhere then shows truthfully.
+  function shownMode(polled, pollSeq, override) {
+    if (override && override.seq === pollSeq) return override.mode;
+    return polled || null;
+  }
+
+  const api = { shownMode, seededAngle, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

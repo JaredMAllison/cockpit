@@ -72,9 +72,9 @@ function MapView({ kind, payload, live, selected, onSelect }) {
   return <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} />;
 }
 
-function ForecastLine({ payload, hero }) {
-  const text = H.forecastText(payload);
-  const hot = payload && (payload.stale || payload.contacts.some(c => c.layer === 'hostile'));
+function ForecastLine({ payload, error, hero }) {
+  const text = H.forecastText(payload, error);
+  const hot = (!payload && error) || payload && (payload.stale || payload.contacts.some(c => c.layer === 'hostile'));
   return (
     <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: hero ? '8px 14px' : '3px 8px',
                   fontSize: hero ? 26 : 16, letterSpacing: 2, color: hot ? C.hostile : C.move,
@@ -232,8 +232,12 @@ function Holotable() {
   const payload = data && error
     ? { ...data, stale: true, stale_reason: [data.stale_reason, 'map fetch failed'].filter(Boolean).join('; ') }
     : data;
-  const mode = modeOverride || (marlinState && marlinState.mode) || null;
-  const onMode = (id) => { setModeOverride(id); postMarlinMode(encodeURIComponent(id)).catch(() => {}); };
+  // Count Marlin's state polls, so a clicked mode can expire on the next one.
+  const pollSeq = React.useRef(0);
+  const seenState = React.useRef(null);
+  if (marlinState !== seenState.current) { seenState.current = marlinState; pollSeq.current += 1; }
+  const mode = H.shownMode(marlinState && marlinState.mode, pollSeq.current, modeOverride);
+  const onMode = (id) => { setModeOverride({ mode: id, seq: pollSeq.current }); postMarlinMode(encodeURIComponent(id)).catch(() => {}); };
   const select = (id) => dispatch(id ? { type: 'select', id } : { type: 'deselect' });
   const openReader = (id) => dispatch({ type: 'openReader', noteId: id });
   const contact = payload && win.selected ? payload.contacts.find(c => c.id === win.selected) : null;
@@ -269,7 +273,7 @@ function Holotable() {
           : <div style={{ padding: 20, color: C.dim }}>Resolving operator…</div>)}
         {frame('engagement', (hero) => (
           <React.Fragment>
-            <ForecastLine payload={payload} hero={hero} />
+            <ForecastLine payload={payload} error={error} hero={hero} />
             <MapView kind="engagement" payload={payload} live={hero} selected={win.selected} onSelect={select} />
             {payload && payload.contacts.length === 0 && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.dim, fontSize: 24, pointerEvents: 'none' }}>

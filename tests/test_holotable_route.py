@@ -123,3 +123,18 @@ def test_holotable_survives_non_dict_tasks_payload(tmp_path, monkeypatch):
         assert p["stale"] is True and p["contacts"] == []
     finally:
         srv.shutdown(); srv.server_close()
+
+
+def test_vault_read_decodes_spaces_and_em_dashes(server):
+    """The Reader asks for /api/vault/read/<per-segment-encoded id>.md; real ids have spaces and em dashes."""
+    url = f"{server}/api/vault/read/Tasks/a%20b%20%E2%80%94%20c.md"
+    with urllib.request.urlopen(url) as r:
+        assert r.status == 200
+        assert r.read().decode() == "[[a]]"
+
+
+def test_vault_read_still_refuses_encoded_traversal(server):
+    url = f"{server}/api/vault/read/..%2F..%2Fetc%2Fpasswd.md"
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(url)
+    assert e.value.code in (403, 404)

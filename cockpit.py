@@ -456,8 +456,12 @@ class CockpitHandler(BaseHTTPRequestHandler):
             return
 
         if rel.startswith("api/vault/read/"):
-            note_path = rel[len("api/vault/read/"):]
-            target = (VAULT / note_path).resolve()
+            note_path = unquote(rel[len("api/vault/read/"):])  # ids carry spaces and em dashes
+            try:
+                target = (VAULT / note_path).resolve()
+            except (ValueError, OSError):  # e.g. a decoded %00
+                self._respond(404, b"Not found")
+                return
             if not target.is_relative_to(VAULT):
                 self._respond(403, b"Forbidden")
                 return

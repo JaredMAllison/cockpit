@@ -92,3 +92,15 @@ test('seededAngle spreads ids that differ only at the end (real ids share "Tasks
   for (let i = 0; i < 40; i++) octants.add(Math.floor(M.seededAngle(`Tasks/sample-${i}`) / (Math.PI / 4)));
   assert.ok(octants.size >= 7, `only ${octants.size} of 8 octants used`);
 });
+
+test('forecastText: unreachable on first load says so, never "waiting"', () => {
+  assert.equal(M.forecastText(null, new Error('holotable 502')), 'MAP UNREACHABLE: holotable 502');
+});
+
+test('shownMode: a clicked mode shows only until the next poll answers', () => {
+  const override = { mode: 'deep-work', seq: 3 };
+  assert.equal(M.shownMode('transit', 3, override), 'deep-work');   // same poll as the click
+  assert.equal(M.shownMode('transit', 4, override), 'transit');     // a newer poll wins (failed POST, or changed elsewhere)
+  assert.equal(M.shownMode('relaxing', 4, null), 'relaxing');
+  assert.equal(M.shownMode(undefined, 0, null), null);
+});
