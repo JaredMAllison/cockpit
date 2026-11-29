@@ -44,3 +44,8 @@
 - Marlin state/tasks/ADL integration
 - TTF calendar week view (iframe)
 - Project dashboard panel
+
+## Unreleased: holotable backend v1
+- `GET /api/holotable`: contacts (hostile, move, blip, body, unplotted, each with its `why`), forecast and flotsam, derived live from Marlin and the vault. Stale-flagged when Marlin is unreachable.
+- `GET /api/holotable/intel/<note>`: a note's link neighborhood (out and in links), brief first. Path-guarded.
+- New `holotable/` package: route parser, wikilink index, contact classifier, forecast, assembly.
