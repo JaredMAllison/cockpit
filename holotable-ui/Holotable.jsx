@@ -118,13 +118,18 @@ function Legend({ kind, focus, onToggle }) {
 // focuses on it. A P1's marker stays on the map whatever its row says.
 function ProjectIndex({ rows, focus, onToggle, onFocus, onAll, onNone, onDefault }) {
   const clickTimer = React.useRef(null);
+  const pending = React.useRef(null);
   // A double-click also fires two clicks: hold the single-click toggle briefly
-  // so a focus gesture doesn't leave a stray toggle behind.
+  // so a focus gesture doesn't leave a stray toggle behind. Clicking another
+  // row meanwhile applies the held toggle at once (H.nextClick).
   const click = (row) => {
     clearTimeout(clickTimer.current);
-    clickTimer.current = setTimeout(() => onToggle(row), 230);
+    const step = H.nextClick(pending.current, row);
+    if (step.flush) onToggle(step.flush);
+    pending.current = step.pending;
+    clickTimer.current = setTimeout(() => { pending.current = null; onToggle(row); }, 230);
   };
-  const dbl = (row) => { clearTimeout(clickTimer.current); onFocus(row.key); };
+  const dbl = (row) => { clearTimeout(clickTimer.current); pending.current = null; onFocus(row.key); };
   React.useEffect(() => () => clearTimeout(clickTimer.current), []);
   const btn = { ...linkBtn, display: 'inline', fontSize: 16, color: C.dim, marginRight: 10 };
   return (

@@ -22,6 +22,9 @@ def build_holotable(tasks: list[dict], projects: list[dict], bodies: dict[str, s
                     inbox_text: str | None, today: date, operator: str,
                     cfg: dict | None = None) -> dict:
     cfg = dict(DEFAULTS, **(cfg or {}))
+    # Marlin's project list is checked to be a list upstream, not its elements:
+    # drop non-dict elements once, at the boundary, for every consumer below.
+    projects = [p for p in projects if isinstance(p, dict)]
     contacts = []
     for task in tasks:
         if task.get("status") in OFF_MAP_STATUSES:

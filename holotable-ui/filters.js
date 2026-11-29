@@ -82,14 +82,17 @@
     return !(kind === 'battle' && BATTLE_OFF.has(layer));
   }
 
-  // Where each shown project sits: evenly spaced around the orbit, in a fixed
-  // order (by each name's hash), so clusters never pile onto one angle. The
-  // slot set ignores focus, so focusing moves nothing; a toggle is the
-  // operator's own act and may respace. Sorting is O(p log p) in projects.
+  // Where the slotted projects sit: evenly spaced around the outer orbit, in
+  // a fixed order (by each name's hash), so clusters never pile onto one
+  // angle. Slots go only to what does not depend on polled data: every P1,
+  // and every project the operator explicitly turned on. So a refresh never
+  // respaces anything, focusing moves nothing, and only an operator toggle
+  // (or a vault priority change) can. Projects shown only for live signal
+  // take their fixed hashed spot on the inner ring (model.projectAnchor).
+  // Sorting is O(p log p) in projects.
   function slotAnchors(rows, focus) {
-    const unfocused = { ...focus, focus: null };
     const ang = (k) => M().seededAngle('project:' + k);
-    const keys = rows.filter(r => r.key !== NO_PROJECT && (r.p1 || projectVisible(r, unfocused))).map(r => r.key)
+    const keys = rows.filter(r => r.key !== NO_PROJECT && (r.p1 || focus.projects[r.key] === true)).map(r => r.key)
       .sort((a, b) => ang(a) - ang(b) || (a < b ? -1 : a > b ? 1 : 0));
     return Object.fromEntries(keys.map((k, i) => {
       const t = (i / keys.length) * 2 * Math.PI;
@@ -143,6 +146,13 @@
   const showAll = (focus, rows) => setAll(focus, rows, true);
   const showNone = (focus, rows) => setAll(focus, rows, false);
 
+  // The index delays a single click so a double-click (focus) leaves no stray
+  // toggle. A click on a different row must not cancel a pending one: the
+  // pending toggle is flushed (applied now) instead of silently dropped.
+  function nextClick(pending, row) {
+    return { flush: pending && pending.key !== row.key ? pending : null, pending: row };
+  }
+
   // Saved state is untrusted text (another tab, an old version, a hand edit):
   // keep only boolean entries in plain objects, drop the rest. Focus is never
   // restored, so a new day never opens on one project with the rest hidden.
@@ -161,7 +171,7 @@
 
   const api = {
     LIVE_LAYERS, emptyFocus, projectRows, projectVisible, layerVisible, battleView, engagementView,
-    toggleProject, toggleLayer, focusProject, showAll, showNone, parseSaved, serializeFocus,
+    toggleProject, toggleLayer, focusProject, showAll, showNone, parseSaved, serializeFocus, nextClick,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);

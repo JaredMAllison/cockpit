@@ -34,6 +34,10 @@
   // Battle plan: projects orbit here; clusters spread up to 0.19 around it, so
   // the outermost contact (1.09) stays inside the unprojected drift band.
   const ORBIT = 0.9;
+  // Projects not given a slot (shown only because they have live signal) sit
+  // at a fixed hashed spot on an inner ring, so a data refresh can't respace
+  // the slotted ones; their clusters (0.31..0.69) never reach the outer ring.
+  const HASH_ORBIT = 0.5;
 
   function point(contact, r, angle) {
     return {
@@ -85,7 +89,7 @@
   // comes back exactly where it was, and a P1 marker sits on its cluster.
   function projectAnchor(name) {
     const pa = seededAngle('project:' + name);
-    return { x: ORBIT * Math.cos(pa), y: ORBIT * Math.sin(pa) };
+    return { x: HASH_ORBIT * Math.cos(pa), y: HASH_ORBIT * Math.sin(pa) };
   }
 
   // `anchors` ({key: {x, y}}, from filters.battleView) overrides the hashed
@@ -154,7 +158,7 @@
     return polled || null;
   }
 
-  const api = { ORBIT, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { ORBIT, HASH_ORBIT, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

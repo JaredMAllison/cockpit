@@ -125,8 +125,9 @@ test('battleLayout uses given anchors, and an unlabelled contact has no label', 
   assert.deepEqual(M.projectAnchors([{ project: 'garden' }], { garden: { x: 0.6, y: 0 } }), [{ name: 'garden', x: 0.6, y: 0 }]);
 });
 
-test('project orbit is 0.9: wide enough for 16 labelled clusters, inside the 1.25 drift band', () => {
+test('orbits: slotted projects on 0.9, hashed (live-only) projects on an inner 0.5 ring', () => {
   assert.equal(M.ORBIT, 0.9);
+  assert.equal(M.HASH_ORBIT, 0.5);
   const a = M.projectAnchor('garden');
-  assert.ok(Math.abs(Math.hypot(a.x, a.y) - 0.9) < 1e-9);
+  assert.ok(Math.abs(Math.hypot(a.x, a.y) - 0.5) < 1e-9);
 });

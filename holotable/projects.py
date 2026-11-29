@@ -30,6 +30,8 @@ def normalize_priority(raw):
 def project_rows(projects: list[dict]) -> list[dict]:
     rows = []
     for p in projects:
+        if not isinstance(p, dict):   # one bad element must never blank the map
+            continue
         slug = str(p.get("slug") or "").strip()
         if not slug:
             continue

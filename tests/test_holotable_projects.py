@@ -20,3 +20,8 @@ def test_project_rows_mark_active_and_evergreen_p1():
 
 def test_project_rows_skip_rows_without_slug():
     assert project_rows([{"title": "Nameless", "priority": 1, "status": "active"}]) == []
+
+
+def test_a_malformed_project_element_is_skipped_not_fatal():
+    rows = project_rows(["junk", None, 7, {"slug": "garden", "title": "Garden", "priority": 1, "status": "active"}])
+    assert [r["name"] for r in rows] == ["garden"]

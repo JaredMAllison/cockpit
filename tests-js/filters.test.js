@@ -172,3 +172,22 @@ test('a project named __proto__ stays a plain key (no prototype pollution)', () 
   assert.equal(Object.getPrototypeOf(g.projects), Object.prototype);
   assert.equal(g.projects['__proto__'], true);
 });
+
+test('a data refresh moves no cluster: a non-P1 project gaining a live contact leaves every anchor in place', () => {
+  const before = [c('Tasks/g1', 'move', 'garden'), c('Tasks/w1', 'unplotted', 'workshop')];
+  const after = [...before, c('Tasks/w2', 'blip', 'workshop')];
+  const a = F.battleView(before, F.projectRows(PROJECTS, before), F.emptyFocus(), null).anchors;
+  const vb = F.battleView(after, F.projectRows(PROJECTS, after), F.emptyFocus(), null);
+  for (const k of Object.keys(a)) assert.deepEqual(vb.anchors[k], a[k], k);
+  const M = require('../holotable-ui/model.js');
+  const w = M.battleLayout(vb.contacts, vb.anchors).find(p => p.id === 'Tasks/w2');
+  const home = M.projectAnchor('workshop');
+  assert.ok(Math.hypot(w.x - home.x, w.y - home.y) < 0.2);       // clusters at its fixed hashed spot
+});
+
+test('a click on another row while one is pending flushes the pending toggle, never drops it', () => {
+  const a = { key: 'garden' }, b = { key: 'workshop' };
+  assert.deepEqual(F.nextClick(null, a), { flush: null, pending: a });
+  assert.deepEqual(F.nextClick(a, b), { flush: a, pending: b });
+  assert.deepEqual(F.nextClick(a, a), { flush: null, pending: a });   // same row twice is a double-click in the making
+});
