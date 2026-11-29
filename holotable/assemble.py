@@ -6,6 +6,7 @@ from datetime import date, datetime
 from .config import DEFAULTS
 from .contacts import classify
 from .forecast import forecast
+from .projects import project_rows
 from .routes import parse_route, parse_unknowns
 
 # Mothballed = indefinitely parked, no intention to resume (marlin-adr-061).
@@ -53,6 +54,7 @@ def build_holotable(tasks: list[dict], projects: list[dict], bodies: dict[str, s
         "generated": datetime.now().isoformat(timespec="seconds"),
         "contacts": contacts,
         "forecast": forecast(contacts, cfg),
+        "projects": project_rows(projects),
         "flotsam": {"inbox_lines": inbox_lines,
                     "derelicts": sum(1 for c in contacts if c["layer"] == "derelict")},
         "config": cfg,

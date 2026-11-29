@@ -44,7 +44,7 @@ def test_payload_shape_and_order():
     tasks = [row("mv", goal_date="2026-12-05"), row("hot", goal_date="2026-11-25")]
     p = build(tasks, {"Tasks/mv": "- [ ] a", "Tasks/hot": ""})
     assert set(p) == {"operator", "generated", "contacts", "forecast", "flotsam",
-                      "config", "stale", "stale_reason"}
+                      "config", "stale", "stale_reason", "projects"}
     assert [c["layer"] for c in p["contacts"]] == ["hostile", "move"]
     assert p["stale"] is False
 
@@ -79,3 +79,8 @@ def test_one_malformed_row_does_not_break_the_map():
     assert odd["layer"] == "unplotted"
     assert any(w["measure"] == "error" for w in odd["why"])
     assert any(c["id"] == "Tasks/ok" and c["layer"] == "move" for c in p["contacts"])
+
+
+def test_payload_lists_projects():
+    p = build([], {}, projects=[{"slug": "garden", "title": "Garden", "priority": 1, "status": "active"}])
+    assert p["projects"] == [{"name": "garden", "title": "Garden", "priority": 1, "status": "active", "p1": True}]

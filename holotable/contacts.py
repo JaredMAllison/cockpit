@@ -17,6 +17,7 @@ Layer rule, first match wins:
 """
 import math
 from datetime import date
+from .projects import normalize_priority
 
 
 def _why(measure, value, source):
@@ -38,7 +39,7 @@ def _priority(project_name: str, projects: list[dict]):
         return None
     for p in projects:
         if str(p.get("slug", "")).lower() == key or str(p.get("title", "")).lower() == key:
-            return p.get("priority")
+            return normalize_priority(p.get("priority"))
     return None
 
 

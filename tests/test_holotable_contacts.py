@@ -141,3 +141,10 @@ def test_due_today_with_a_step_left_is_red():
     # operator, 2026-11-28: "Yes it does count as red."
     c = run(task(goal_date="2026-12-01"), "- [ ] still to do")
     assert c["layer"] == "hostile"
+
+
+def test_p_prefixed_priority_counts_as_p1_for_moves():
+    projects = [{"slug": "garden", "title": "Garden", "priority": "P1"}]
+    t = task(goal_date="2026-12-31", project="Garden")
+    c = classify(t, parse_route("- [ ] a"), [], projects, TODAY, dict(DEFAULTS))
+    assert c["layer"] == "move"
