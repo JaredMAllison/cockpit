@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-> **Status:** drafted overnight 2026-11-29 at the operator's request (*"Start on the screen and Ill join you in the morning."*). **Not approved. Nothing is built until the operator reviews it.** The calls they need to check are listed under "For the morning".
+> **Status:** drafted overnight 2026-11-29; **approved by the operator 2026-11-29 10:49** ("Looks good. Lets keep churning."), including the five "For the morning" calls. Execution: native.
 
 **Goal:** A dev-only `holotable.html` page that draws `/api/holotable` as one screen: hero and live tiles (Spellbook, Engagement, Battle plan, Reader), continuous zoom, intel on selection, and the forecast line.
 

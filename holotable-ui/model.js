@@ -1,0 +1,124 @@
+// holotable-ui/model.js — pure layout and display logic for the holotable screen.
+// Plain JS, no JSX, no DOM: unit-tested with `node --test tests-js/`.
+// In the browser it attaches to window.Holo; under Node it is a CommonJS module.
+//
+// Every position comes from a seeded hash of the contact's id (and its date
+// for distance), never from list order, so a refresh never reshuffles the map
+// (ttf-adr-004). Every layout is a single O(n) pass.
+(function (root) {
+  const TAU = 2 * Math.PI;
+
+  // FNV-1a, 32-bit: a tiny, well-known string hash with good spread. It only
+  // has to be deterministic and stable across sessions, not cryptographic.
+  function fnv1a(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return h >>> 0;
+  }
+
+  function seededAngle(id) {
+    return (fnv1a(String(id)) / 0x100000000) * TAU;
+  }
+
+  const LABELLED = new Set(['hostile', 'move']);
+  const INNER = 0.15, OUTER = 1.0, FLOTSAM = 1.15, DRIFT = 1.25;
+
+  function point(contact, r, angle) {
+    return {
+      id: contact.id,
+      layer: contact.layer,
+      x: r * Math.cos(angle),
+      y: r * Math.sin(angle),
+      r,
+      label: LABELLED.has(contact.layer) ? (contact.label || contact.id) : null,
+    };
+  }
+
+  // Engagement: the local fight. Distance from centre is time: overdue is
+  // innermost, the sensor ring (ringDays) sits about 70% out, and anything
+  // past twice the ring is off this view (it lives on the battle plan).
+  function engagementLayout(contacts, ringDays) {
+    const lo = -ringDays, hi = 2 * ringDays;
+    const out = [];
+    for (const c of contacts) {
+      const angle = seededAngle(c.id);
+      if (c.layer === 'derelict') { out.push(point(c, FLOTSAM, angle)); continue; }
+      const t = c.trajectory;
+      if (!t) {
+        // A hostile with no date (a silent hold, a stale wait) is still a live
+        // fire: keep it on the map, innermost. Other undated contacts are off.
+        if (c.layer === 'hostile') out.push(point(c, INNER, angle));
+        continue;
+      }
+      if (t.days_out > hi) continue;
+      const d = Math.min(Math.max(t.days_out, lo), hi);
+      out.push(point(c, INNER + ((d - lo) / (hi - lo)) * (OUTER - INNER), angle));
+    }
+    return out;
+  }
+
+  // Where the sensor ring falls in engagement space, for the scene to draw.
+  function ringRadius(ringDays) {
+    return INNER + ((ringDays + ringDays) / (3 * ringDays)) * (OUTER - INNER);
+  }
+
+  // Battle plan: every contact, grouped by project. Each project holds a fixed
+  // orbit position from its own name; its contacts cluster around it.
+  // Unprojected contacts drift in an outer band.
+  function battleLayout(contacts) {
+    const out = [];
+    for (const c of contacts) {
+      const own = seededAngle(c.id);
+      if (!c.project) { out.push(point(c, DRIFT + (fnv1a(c.id) % 100) / 1000, own)); continue; }
+      const pa = seededAngle('project:' + c.project);
+      const cx = 0.6 * Math.cos(pa), cy = 0.6 * Math.sin(pa);
+      const spread = 0.05 + (fnv1a('r:' + c.id) % 100) / 700; // 0.05..0.19
+      const x = cx + spread * Math.cos(own), y = cy + spread * Math.sin(own);
+      const p = point(c, Math.hypot(x, y), 0);
+      p.x = x; p.y = y;
+      out.push(p);
+    }
+    return out;
+  }
+
+  // Projects' anchor points, for orbit labels on the battle plan.
+  function projectAnchors(contacts) {
+    const seen = new Map();
+    for (const c of contacts) {
+      if (!c.project || seen.has(c.project)) continue;
+      const pa = seededAngle('project:' + c.project);
+      seen.set(c.project, { name: c.project, x: 0.6 * Math.cos(pa), y: 0.6 * Math.sin(pa) });
+    }
+    return [...seen.values()];
+  }
+
+  const PALETTE = {
+    hostile:   { color: '#ff5c5c', pulse: true,  size: 1.6 },
+    move:      { color: '#3fe0c5', pulse: false, size: 1.3 },
+    body:      { color: '#f2c14e', pulse: false, size: 1.0 },
+    blip:      { color: '#5a7a8a', pulse: false, size: 0.8 },
+    unplotted: { color: '#5a7a8a', pulse: false, size: 0.7 },
+    derelict:  { color: '#6b7c88', pulse: false, size: 0.6 },
+  };
+
+  function styleFor(layer) {
+    return PALETTE[layer] || PALETTE.unplotted;
+  }
+
+  function forecastText(payload) {
+    if (!payload || !payload.forecast) return 'WAITING FOR MAP';
+    const f = payload.forecast;
+    let text = f.in_range === 0
+      ? 'NO CONTACTS IN RANGE'
+      : `TARGETS: ${f.on_track} OF ${f.in_range} ON TRACK` + (f.uncertain ? ` (${f.uncertain} UNCERTAIN)` : '');
+    if (payload.stale) text = `STALE: ${payload.stale_reason || 'unknown'} · ${text}`;
+    return text;
+  }
+
+  const api = { seededAngle, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Holo = Object.assign(root.Holo || {}, api);
+})(typeof window !== 'undefined' ? window : globalThis);
