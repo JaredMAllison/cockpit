@@ -44,7 +44,7 @@ def _priority(project_name: str, projects: list[dict]):
 
 
 def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[dict],
-             today: date, cfg: dict) -> dict:
+             today: date, cfg: dict, scan_open=None) -> dict:
     why = []
     goal, bad_goal = _iso(task.get("goal_date"))
     if bad_goal:
@@ -55,7 +55,11 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         days_out = (goal - today).days
         trajectory = {"days_out": days_out, "in_ring": days_out <= cfg["ring_days"]}
     in_ring = bool(trajectory and trajectory["in_ring"])
-    scanned = bool(steps)
+    # A route mid-scan is not yet agreed: it counts as unscanned (uncertain,
+    # never on track) until the scan clears its mark. Its steps still show.
+    scanned = bool(steps) and scan_open is None
+    if scan_open is not None:
+        why.append(_why("scan_open", scan_open, "scan mark in body"))
     undone_moves = [s for s in steps if s["type"] == "move" and not s["done"]]
     move = undone_moves[0]["text"] if undone_moves else None
 
@@ -111,7 +115,8 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         why.append(_why("next_move", move, "route checklist"))
     elif not scanned and in_ring:
         layer = "blip"
-        why.append(_why("unscanned", True, "no checklist in body"))
+        if scan_open is None:
+            why.append(_why("unscanned", True, "no checklist in body"))
     elif goal or task.get("recurrence"):
         layer = "body"
     else:

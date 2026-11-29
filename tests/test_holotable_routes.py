@@ -1,6 +1,6 @@
 from datetime import date
 
-from holotable.routes import parse_route, parse_unknowns
+from holotable.routes import parse_route, parse_scan_open, parse_unknowns
 
 
 def test_plain_checklist_is_all_moves():
@@ -50,3 +50,22 @@ def test_unknowns_section():
 
 def test_no_unknowns_section_is_empty():
     assert parse_unknowns("- [ ] a") == []
+
+
+# The scan mark: a scan writes it at the start and clears it at the end, so a
+# scan the operator walked away from stays visibly unfinished.
+def test_scan_open_mark_is_read():
+    assert parse_scan_open("Scan open: 2026-11-29\n- [ ] a") == "2026-11-29"
+
+
+def test_scan_open_bad_date_still_marks():
+    # a typo in the date must not make an unfinished scan read as finished
+    assert parse_scan_open("Scan open: soon") == "soon"
+
+
+def test_scan_open_ignored_in_fence_indent_or_midline():
+    # a note that documents the format must not mark itself
+    assert parse_scan_open("```\nScan open: 2026-11-29\n```") is None
+    assert parse_scan_open("  Scan open: 2026-11-29") is None
+    assert parse_scan_open("Notes. Scan open: 2026-11-29") is None
+    assert parse_scan_open("") is None

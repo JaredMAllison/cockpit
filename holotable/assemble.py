@@ -7,7 +7,7 @@ from .config import DEFAULTS
 from .contacts import classify
 from .forecast import forecast
 from .projects import project_rows
-from .routes import parse_route, parse_unknowns
+from .routes import parse_route, parse_scan_open, parse_unknowns
 
 # Mothballed = indefinitely parked, no intention to resume (marlin-adr-061).
 OFF_MAP_STATUSES = {"mothballed", "done", "cancelled"}
@@ -33,7 +33,8 @@ def build_holotable(tasks: list[dict], projects: list[dict], bodies: dict[str, s
         body = bodies.get(ext[:-3] if ext.endswith(".md") else ext)
         text = body or ""
         try:
-            contact = classify(task, parse_route(text), parse_unknowns(text), projects, today, cfg)
+            contact = classify(task, parse_route(text), parse_unknowns(text), projects, today, cfg,
+                               scan_open=parse_scan_open(text))
         except Exception as exc:  # one malformed row must never blank the map
             key = ext[:-3] if ext.endswith(".md") else ext
             contact = {"id": key, "kind": "task", "layer": "unplotted",

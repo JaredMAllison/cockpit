@@ -91,3 +91,10 @@ def test_a_malformed_project_element_never_blanks_the_map():
     p = build(tasks, {"Tasks/mv": "- [ ] a"}, projects=["junk", {"slug": "garden", "title": "Garden", "priority": 1, "status": "active"}])
     assert [c["layer"] for c in p["contacts"]] == ["move"]
     assert [r["name"] for r in p["projects"]] == ["garden"]
+
+
+def test_a_body_with_the_scan_mark_reads_as_unscanned():
+    tasks = [row("mid", goal_date="2026-12-04")]
+    c = build(tasks, {"Tasks/mid": "Scan open: 2026-11-29\n- [ ] one"})["contacts"][0]
+    assert c["kind"] == "task"
+    assert any(w["measure"] == "scan_open" for w in c["why"])

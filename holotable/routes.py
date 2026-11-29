@@ -59,6 +59,24 @@ def parse_route(body: str) -> list[dict]:
     return steps
 
 
+_SCAN_OPEN = re.compile(r"^scan open:(.*)$", re.IGNORECASE)
+
+
+def parse_scan_open(body: str):
+    """The scan mark's text ("Scan open: YYYY-MM-DD"), or None.
+
+    A scan writes the mark at its start and removes it at its end, so a task
+    still carrying it was walked away from mid-scan. Column 0 and outside
+    fences only, like steps, so a note that documents the format does not
+    mark itself. The date is returned raw: a typo must still mark the task.
+    """
+    for line in _unfenced_lines(body):
+        m = _SCAN_OPEN.match(line)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
 def parse_unknowns(body: str) -> list[str]:
     """Bullets under a '## Unknowns' heading, up to the next heading."""
     unknowns, inside = [], False

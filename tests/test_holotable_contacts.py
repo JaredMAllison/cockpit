@@ -148,3 +148,15 @@ def test_p_prefixed_priority_counts_as_p1_for_moves():
     t = task(goal_date="2026-12-31", project="Garden")
     c = classify(t, parse_route("- [ ] a"), [], projects, TODAY, dict(DEFAULTS))
     assert c["layer"] == "move"
+
+
+def test_scan_open_task_counts_as_unscanned_but_keeps_its_steps():
+    # in the ring with an undone move: without the mark this is a 'route' move
+    t = task(goal_date="2026-12-04")
+    assert run(t, "- [ ] call")["kind"] == "route"
+    c = classify(t, parse_route("- [ ] call"), [], PROJECTS, TODAY, dict(DEFAULTS), scan_open="2026-11-29")
+    assert c["kind"] == "task"
+    assert c["layer"] == "blip"
+    assert c["route"][0]["text"] == "call"
+    assert {"measure": "scan_open", "value": "2026-11-29", "source": "scan mark in body"} in c["why"]
+    assert "unscanned" not in measures(c)
