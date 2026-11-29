@@ -78,6 +78,13 @@
     return INNER + ((ringDays + ringDays) / (3 * ringDays)) * (OUTER - INNER);
   }
 
+  // A project's fixed orbit position, from its own name: a hidden project
+  // comes back exactly where it was, and a P1 marker sits on its cluster.
+  function projectAnchor(name) {
+    const pa = seededAngle('project:' + name);
+    return { x: 0.6 * Math.cos(pa), y: 0.6 * Math.sin(pa) };
+  }
+
   // Battle plan: every contact, grouped by project. Each project holds a fixed
   // orbit position from its own name; its contacts cluster around it.
   // Unprojected contacts drift in an outer band.
@@ -86,8 +93,7 @@
     for (const c of contacts) {
       const own = seededAngle(c.id);
       if (!c.project) { out.push(point(c, DRIFT + (fnv1a(c.id) % 100) / 1000, own)); continue; }
-      const pa = seededAngle('project:' + c.project);
-      const cx = 0.6 * Math.cos(pa), cy = 0.6 * Math.sin(pa);
+      const { x: cx, y: cy } = projectAnchor(c.project);
       const spread = 0.05 + (fnv1a('r:' + c.id) % 100) / 700; // 0.05..0.19
       const x = cx + spread * Math.cos(own), y = cy + spread * Math.sin(own);
       const p = point(c, Math.hypot(x, y), 0);
@@ -102,8 +108,7 @@
     const seen = new Map();
     for (const c of contacts) {
       if (!c.project || seen.has(c.project)) continue;
-      const pa = seededAngle('project:' + c.project);
-      seen.set(c.project, { name: c.project, x: 0.6 * Math.cos(pa), y: 0.6 * Math.sin(pa) });
+      seen.set(c.project, { name: c.project, ...projectAnchor(c.project) });
     }
     return [...seen.values()];
   }
@@ -141,7 +146,7 @@
     return polled || null;
   }
 
-  const api = { shownMode, seededAngle, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

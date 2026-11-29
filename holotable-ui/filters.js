@@ -1,0 +1,148 @@
+// holotable-ui/filters.js — what each holotable map shows.
+// Plain JS, no DOM: unit-tested with `node --test tests-js/`. In the browser it
+// attaches to window.Holo (after model.js); under Node it is a CommonJS module.
+//
+// The operator's choices are stored as overrides only: the projects and layers
+// they explicitly toggled. Everything else follows the default rule (a project
+// is shown when it is an active P1 or has live contacts), so a project that
+// picks up live signal tomorrow appears without anyone turning it on.
+//
+// Security: project names come from the vault and are untrusted. They are only
+// used as object keys built with computed keys or Object.fromEntries (which
+// define own properties, so a key like "__proto__" cannot touch a prototype),
+// and rendered elsewhere as text, never markup.
+(function (root) {
+  const model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : null;
+  const anchor = (key) => (model || root.Holo).projectAnchor(key);
+
+  const LIVE_LAYERS = ['hostile', 'move', 'body', 'blip'];
+  const LIVE = new Set(LIVE_LAYERS);
+  const BATTLE_OFF = new Set(['unplotted', 'derelict']);   // the Battle plan's quiet default
+  const NO_PROJECT = '';
+
+  function emptyFocus() {
+    return { projects: {}, layers: { battle: {}, engagement: {} }, focus: null };
+  }
+
+  const lower = (s) => String(s).trim().toLowerCase();
+
+  // Lookup from any spelling of a project (slug or title, any case) to its row key.
+  function keyLookup(rows) {
+    const m = new Map();
+    for (const r of rows) {
+      if (r.key === NO_PROJECT) continue;
+      m.set(lower(r.key), r.key);
+      m.set(lower(r.label), r.key);
+    }
+    return (raw) => (raw ? (m.get(lower(raw)) ?? String(raw)) : NO_PROJECT);
+  }
+
+  // One row per project: every project the backend lists (so a P1 with no
+  // contacts is still there), plus any project named only by contacts, plus
+  // one "(no project)" row. One pass over projects, one over contacts: O(n).
+  function projectRows(payloadProjects, contacts) {
+    const rows = new Map(), names = new Map();
+    for (const p of Array.isArray(payloadProjects) ? payloadProjects : []) {
+      if (!p || !p.name || rows.has(String(p.name))) continue;
+      const key = String(p.name);
+      rows.set(key, { key, label: String(p.title || key), p1: p.p1 === true, live: 0, total: 0 });
+      names.set(lower(key), key);
+      names.set(lower(p.title || key), key);
+    }
+    for (const c of contacts || []) {
+      let key = NO_PROJECT;
+      if (c.project) {
+        key = names.get(lower(c.project));
+        if (key === undefined) {
+          key = String(c.project);
+          names.set(lower(key), key);
+          rows.set(key, { key, label: key, p1: false, live: 0, total: 0 });
+        }
+      } else if (!rows.has(NO_PROJECT)) {
+        rows.set(NO_PROJECT, { key: NO_PROJECT, label: '(no project)', p1: false, live: 0, total: 0 });
+      }
+      const r = rows.get(key);
+      r.total++;
+      if (LIVE.has(c.layer)) r.live++;
+    }
+    return [...rows.values()].sort((a, b) =>
+      (a.key === NO_PROJECT) - (b.key === NO_PROJECT) ||
+      b.live - a.live || b.total - a.total || a.label.localeCompare(b.label));
+  }
+
+  function projectVisible(row, focus) {
+    if (focus.focus !== null && focus.focus !== undefined) return row.key === focus.focus;
+    const o = focus.projects[row.key];
+    return typeof o === 'boolean' ? o : (row.p1 || row.live > 0);
+  }
+
+  function layerVisible(kind, layer, focus) {
+    const o = (focus.layers[kind] || {})[layer];
+    if (typeof o === 'boolean') return o;
+    return !(kind === 'battle' && BATTLE_OFF.has(layer));
+  }
+
+  // The Battle plan: contacts keyed to their row (so a cluster and its marker
+  // share one anchor), filtered by project and layer, the selected contact
+  // always kept; plus a marker for every P1, which no toggle can remove.
+  function battleView(contacts, rows, focus, selected) {
+    const keyOf = keyLookup(rows);
+    const shown = new Map(rows.map(r => [r.key, projectVisible(r, focus)]));
+    const out = [];
+    for (const c of contacts || []) {
+      const key = keyOf(c.project);
+      const keep = c.id === selected || (shown.get(key) !== false && layerVisible('battle', c.layer, focus));
+      if (keep) out.push(key === c.project || (!c.project && key === NO_PROJECT) ? c : { ...c, project: key || null });
+    }
+    const focused = focus.focus !== null && focus.focus !== undefined;
+    const markers = rows.filter(r => r.p1).map(r => ({
+      key: r.key, label: r.label, ...anchor(r.key),
+      hollow: r.live === 0, dim: focused && focus.focus !== r.key,
+    }));
+    return { contacts: out, markers };
+  }
+
+  // The Engagement map filters by layer only: it is time across everything,
+  // and hiding a project there could hide a hostile.
+  function engagementView(contacts, focus, selected) {
+    return (contacts || []).filter(c => c.id === selected || layerVisible('engagement', c.layer, focus));
+  }
+
+  function toggleProject(focus, row) {
+    const now = projectVisible(row, { ...focus, focus: null });
+    return { ...focus, projects: { ...focus.projects, [row.key]: !now } };
+  }
+  function toggleLayer(focus, kind, layer) {
+    const now = layerVisible(kind, layer, focus);
+    return { ...focus, layers: { ...focus.layers, [kind]: { ...(focus.layers[kind] || {}), [layer]: !now } } };
+  }
+  function focusProject(focus, key) {
+    return { ...focus, focus: focus.focus === key ? null : key };
+  }
+  const setAll = (focus, rows, v) => ({ ...focus, focus: null, projects: Object.fromEntries(rows.map(r => [r.key, v])) });
+  const showAll = (focus, rows) => setAll(focus, rows, true);
+  const showNone = (focus, rows) => setAll(focus, rows, false);
+
+  // Saved state is untrusted text (another tab, an old version, a hand edit):
+  // keep only boolean entries in plain objects, drop the rest. Focus is never
+  // restored, so a new day never opens on one project with the rest hidden.
+  const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+  const bools = (v) => isObj(v) ? Object.fromEntries(Object.entries(v).filter(([, b]) => typeof b === 'boolean')) : {};
+  function parseSaved(text) {
+    let v;
+    try { v = JSON.parse(text); } catch (_) { return emptyFocus(); }
+    if (!isObj(v)) return emptyFocus();
+    const layers = isObj(v.layers) ? v.layers : {};
+    return { projects: bools(v.projects), layers: { battle: bools(layers.battle), engagement: bools(layers.engagement) }, focus: null };
+  }
+  function serializeFocus(focus) {
+    return JSON.stringify({ projects: focus.projects, layers: focus.layers });
+  }
+
+  const api = {
+    LIVE_LAYERS, emptyFocus, projectRows, projectVisible, layerVisible, battleView, engagementView,
+    toggleProject, toggleLayer, focusProject, showAll, showNone, parseSaved, serializeFocus,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Holo = Object.assign(root.Holo || {}, api);
+})(typeof window !== 'undefined' ? window : globalThis);
