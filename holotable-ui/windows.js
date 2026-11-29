@@ -7,7 +7,8 @@
   const WINDOWS = ['spellbook', 'engagement', 'battle', 'reader'];
 
   function initialWindows() {
-    return { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null };
+    return { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null,
+             readerTrail: [], selTrail: [] };
   }
 
   // Swap the named window into the hero slot; the old hero takes its tile slot.
@@ -16,17 +17,38 @@
     return { ...state, hero: win, tiles: state.tiles.map(t => (t === win ? state.hero : t)) };
   }
 
+  // Back navigation: each trail is a stack of where you were, newest last,
+  // capped so a long session can't grow it without bound (oldest dropped).
+  const HISTORY_MAX = 50;
+  const push = (trail, item) => (item == null ? trail : [...trail, item].slice(-HISTORY_MAX));
+
+  // Leaving a selection (for another contact, or ESC) records it, so BACK
+  // returns to it. Reselecting the same contact is not a step.
+  function moveSelection(state, id) {
+    if (id === state.selected) return state;
+    return { ...state, selected: id, selTrail: push(state.selTrail, state.selected) };
+  }
+
   function windowsReducer(state, action) {
     switch (action && action.type) {
       case 'activate':   return promote(state, action.window);
-      case 'select':     return { ...state, selected: action.id };
-      case 'deselect':   return { ...state, selected: null };
-      case 'openReader': return { ...promote(state, 'reader'), readerNote: action.noteId };
+      case 'select':     return moveSelection(state, action.id);
+      case 'deselect':   return moveSelection(state, null);
+      // ELABORATE opens a note fresh: a new trail, not a step in the old one.
+      case 'openReader': return { ...promote(state, 'reader'), readerNote: action.noteId, readerTrail: [] };
+      case 'followLink': return { ...promote(state, 'reader'), readerNote: action.noteId,
+                                  readerTrail: push(state.readerTrail, state.readerNote) };
+      case 'readerBack':
+        if (!state.readerTrail.length) return state;
+        return { ...state, readerNote: state.readerTrail[state.readerTrail.length - 1], readerTrail: state.readerTrail.slice(0, -1) };
+      case 'selectBack':
+        if (!state.selTrail.length) return state;
+        return { ...state, selected: state.selTrail[state.selTrail.length - 1], selTrail: state.selTrail.slice(0, -1) };
       default:           return state; // includes 'dataRefreshed'
     }
   }
 
-  const api = { WINDOWS, initialWindows, windowsReducer };
+  const api = { WINDOWS, HISTORY_MAX, initialWindows, windowsReducer };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

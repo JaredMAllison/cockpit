@@ -5,7 +5,8 @@ const { initialWindows, windowsReducer: r } = require('../holotable-ui/windows.j
 
 test('starts with Spellbook as hero and three live tiles', () => {
   assert.deepEqual(initialWindows(),
-    { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null });
+    { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null,
+      readerTrail: [], selTrail: [] });
 });
 
 test('activating a tile swaps it with the hero, keeping three tiles', () => {
@@ -38,4 +39,61 @@ test('deselect clears the selection; unknown actions change nothing', () => {
   assert.equal(r(s0, { type: 'deselect' }).selected, null);
   assert.deepEqual(r(s0, { type: 'bogus' }), s0);
   assert.deepEqual(r(s0, { type: 'activate', window: 'nope' }), s0);
+});
+
+const W2 = require('../holotable-ui/windows.js');
+const run = (actions, s = W2.initialWindows()) => actions.reduce(W2.windowsReducer, s);
+
+test('followLink then readerBack returns to the previous note', () => {
+  let s = run([{ type: 'openReader', noteId: 'Tasks/a' }, { type: 'followLink', noteId: 'Tasks/b' }]);
+  assert.equal(s.readerNote, 'Tasks/b');
+  assert.equal(s.hero, 'reader');
+  s = W2.windowsReducer(s, { type: 'readerBack' });
+  assert.equal(s.readerNote, 'Tasks/a');
+  assert.deepEqual(s.readerTrail, []);
+});
+
+test('openReader starts a fresh trail', () => {
+  const s = run([{ type: 'openReader', noteId: 'Tasks/a' }, { type: 'followLink', noteId: 'Tasks/b' },
+                 { type: 'openReader', noteId: 'Tasks/c' }]);
+  assert.deepEqual(s.readerTrail, []);
+});
+
+test('select A, select B, ESC, back, back gives B then A', () => {
+  let s = run([{ type: 'select', id: 'A' }, { type: 'select', id: 'B' }, { type: 'deselect' }]);
+  assert.equal(s.selected, null);
+  s = W2.windowsReducer(s, { type: 'selectBack' });
+  assert.equal(s.selected, 'B');
+  s = W2.windowsReducer(s, { type: 'selectBack' });
+  assert.equal(s.selected, 'A');
+});
+
+test('reselecting the same contact adds no step', () => {
+  const s = run([{ type: 'select', id: 'A' }, { type: 'select', id: 'A' }]);
+  assert.deepEqual(s.selTrail, []);
+});
+
+test('back with an empty trail changes nothing', () => {
+  const s = W2.initialWindows();
+  assert.equal(W2.windowsReducer(s, { type: 'selectBack' }), s);
+  assert.equal(W2.windowsReducer(s, { type: 'readerBack' }), s);
+});
+
+test('trails cap at 50, oldest dropped', () => {
+  const acts = [];
+  for (let i = 0; i < 60; i++) acts.push({ type: 'select', id: `T${i}` });
+  const s = run(acts);
+  assert.equal(s.selTrail.length, 50);
+  assert.equal(s.selTrail[0], 'T9');
+  assert.equal(s.selTrail[49], 'T58');
+});
+
+test('selectBack re-selects an id the map no longer has', () => {
+  const s = run([{ type: 'select', id: 'Tasks/gone' }, { type: 'select', id: 'Tasks/b' }, { type: 'selectBack' }]);
+  assert.equal(s.selected, 'Tasks/gone');
+});
+
+test('dataRefreshed leaves the trails alone', () => {
+  const s = run([{ type: 'select', id: 'A' }, { type: 'select', id: 'B' }]);
+  assert.equal(W2.windowsReducer(s, { type: 'dataRefreshed' }), s);
 });
