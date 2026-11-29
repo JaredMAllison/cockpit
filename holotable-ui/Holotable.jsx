@@ -13,8 +13,9 @@ const H = window.Holo;
 const FONT = '"VT323", ui-monospace, monospace';
 const C = {
   bg: '#04131a', panel: '#071d26', edge: '#1d4a55', text: '#9fc6d0', dim: '#5a7a8a',
-  hostile: '#ff5c5c', move: '#3fe0c5', body: '#f2c14e', grey: '#6b7c88',
+  hostile: '#ff5c5c', move: '#3fe0c5', body: '#f2c14e', grey: '#6b7c88', p1: '#9fd8e6',
 };
+const FOCUS_KEY = 'holotable.focus.v1';   // saved toggles (overrides only, see filters.js)
 const MODES = [
   { id: 'available', label: 'AVAILABLE' },
   { id: 'deep-work', label: 'DEEP WORK' },
@@ -41,7 +42,8 @@ function useHoloScene() {
 }
 
 // One map window: a canvas driven by scene.js. `kind` picks the layout.
-function MapView({ kind, payload, live, selected, onSelect }) {
+// The map shows `view`, already filtered by filters.js: { contacts, markers }.
+function MapView({ kind, payload, view, live, selected, onSelect, focusTarget }) {
   const canvasRef = React.useRef(null);
   const sceneRef = React.useRef(null);
   const onSelectRef = React.useRef(onSelect);
@@ -55,17 +57,26 @@ function MapView({ kind, payload, live, selected, onSelect }) {
     return () => { s.dispose(); sceneRef.current = null; };
   }, [HoloScene]);
 
-  const contacts = payload ? payload.contacts : [];
   const ringDays = payload && payload.config ? payload.config.ring_days : 7;
   React.useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
     if (kind === 'engagement') {
-      s.update(H.engagementLayout(contacts, ringDays), { rings: [H.ringRadius(ringDays)], selected });
+      s.update(H.engagementLayout(view.contacts, ringDays), { rings: [H.ringRadius(ringDays)], selected });
     } else {
-      s.update(H.battleLayout(contacts), { rings: [0.6], selected, anchors: H.projectAnchors(contacts) });
+      // A P1 project is named by its marker, so its anchor label would double it.
+      const marked = new Set(view.markers.map(m => m.key));
+      const anchors = H.projectAnchors(view.contacts, view.anchors).filter(a => !marked.has(a.name));
+      s.update(H.battleLayout(view.contacts, view.anchors), { rings: [H.ORBIT], selected, anchors, markers: view.markers });
     }
-  }, [payload, selected, kind, HoloScene]);
+  }, [view, selected, kind, ringDays, HoloScene]);
+
+  // Double-click focus on a project eases the camera there; leaving focus resets it.
+  React.useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || focusTarget === undefined) return;
+    if (focusTarget) s.focus(focusTarget.x, focusTarget.y); else s.resetView();
+  }, [focusTarget, HoloScene]);
 
   React.useEffect(() => { if (sceneRef.current) sceneRef.current.setLive(live); }, [live, HoloScene]);
 
@@ -84,17 +95,82 @@ function ForecastLine({ payload, error, hero }) {
   );
 }
 
-function Legend() {
-  const item = (color, text) => <span style={{ marginRight: 14 }}><span style={{ color }}>●</span> {text}</span>;
+// The legend is the layer switch: click a layer to show or hide it on this map.
+const LEGEND = [['hostile', C.hostile], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
+function Legend({ kind, focus, onToggle }) {
   return (
-    <div style={{ position: 'absolute', left: 12, bottom: 8, fontSize: 16, color: C.dim, pointerEvents: 'none' }}>
-      {item(C.hostile, 'hostile')}{item(C.move, 'move')}{item(C.body, 'body')}{item(C.dim, 'blip / unplotted')}{item(C.grey, 'derelict')}
+    <div style={{ position: 'absolute', left: 12, bottom: 6, fontSize: 16, zIndex: 2 }}>
+      {LEGEND.map(([layer, color]) => {
+        const on = H.layerVisible(kind, layer, focus);
+        return (
+          <button key={layer} onClick={() => onToggle(kind, layer)} title={`${on ? 'Hide' : 'Show'} ${layer}`}
+                  style={{ ...linkBtn, display: 'inline', fontSize: 16, marginRight: 14, color: on ? C.text : C.edge,
+                           textDecoration: on ? 'none' : 'line-through' }}>
+            <span style={{ color: on ? color : C.edge }}>●</span> {layer}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
+// The Battle plan's project index. Click toggles a project; double-click
+// focuses on it. A P1's marker stays on the map whatever its row says.
+function ProjectIndex({ rows, focus, onToggle, onFocus, onAll, onNone, onDefault }) {
+  const clickTimer = React.useRef(null);
+  // A double-click also fires two clicks: hold the single-click toggle briefly
+  // so a focus gesture doesn't leave a stray toggle behind.
+  const click = (row) => {
+    clearTimeout(clickTimer.current);
+    clickTimer.current = setTimeout(() => onToggle(row), 230);
+  };
+  const dbl = (row) => { clearTimeout(clickTimer.current); onFocus(row.key); };
+  React.useEffect(() => () => clearTimeout(clickTimer.current), []);
+  const btn = { ...linkBtn, display: 'inline', fontSize: 16, color: C.dim, marginRight: 10 };
+  return (
+    <div className="holo-scroll" style={{ position: 'absolute', left: 14, top: 38, width: 300, maxHeight: '62%', overflowY: 'auto',
+                                          background: '#061820e6', border: `1px solid ${C.edge}`, padding: '6px 10px', zIndex: 3, fontSize: 17 }}>
+      <div style={{ color: C.dim, fontSize: 15, display: 'flex', alignItems: 'baseline', gap: 2,
+                    position: 'sticky', top: -6, background: '#061820', padding: '2px 0' }}>
+        <span style={{ flex: 1 }}>PROJECTS</span>
+        {focus.focus !== null
+          ? <button onClick={() => onFocus(focus.focus)} style={{ ...btn, marginRight: 0 }}>✕ leave focus</button>
+          : <React.Fragment>
+              <button onClick={onAll} style={btn}>[all]</button>
+              <button onClick={onNone} style={btn}>[none]</button>
+              <button onClick={onDefault} style={{ ...btn, marginRight: 0 }}>[default]</button>
+            </React.Fragment>}
+      </div>
+      {rows.map(r => {
+        const shown = H.projectVisible(r, focus);
+        const glyph = r.p1 && r.live === 0 ? '◇' : shown ? '■' : '□';
+        return (
+          <button key={r.key} onClick={() => click(r)} onDoubleClick={() => dbl(r)}
+                  title={`${shown ? 'Hide' : 'Show'} (double-click to focus)`}
+                  style={{ ...linkBtn, display: 'flex', width: '100%', gap: 8, fontSize: 17, padding: '1px 0',
+                           color: shown ? (r.p1 ? C.p1 : C.text) : C.edge,
+                           background: focus.focus === r.key ? C.edge : 'none' }}>
+            <span>{glyph}</span>
+            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label}</span>
+            {r.live > 0 && <span style={{ color: shown ? C.move : C.edge }}>●{r.live}</span>}
+            <span style={{ minWidth: 26, textAlign: 'right' }}>{r.total}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function BackButton({ onClick, title, style }) {
+  return (
+    <button onClick={onClick} title={title}
+            style={{ position: 'absolute', zIndex: 3, fontFamily: FONT, fontSize: 18, padding: '1px 10px', cursor: 'pointer',
+                     background: '#061820e6', color: C.move, border: `1px solid ${C.edge}`, ...style }}>◀ BACK</button>
+  );
+}
+
 // The Reader: a note as text blocks. Never markup (see intel.js).
-function ReaderView({ noteId, onOpen }) {
+function ReaderView({ noteId, onOpen, canBack, onBack }) {
   const [state, setState] = React.useState({ text: null, error: null, links: [] });
   React.useEffect(() => {
     if (!noteId) return;
@@ -113,6 +189,7 @@ function ReaderView({ noteId, onOpen }) {
   if (!noteId) return <div style={{ padding: 40, color: C.dim, fontSize: 22 }}>Select a contact, then ELABORATE ▸ to read it here.</div>;
   return (
     <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
+      {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
       <div style={{ color: C.dim, fontSize: 16, marginBottom: 10 }}>{noteId}</div>
       {state.error && <div style={{ color: C.hostile }}>{state.error}</div>}
       {state.text === null && !state.error && <div style={{ color: C.dim }}>reading…</div>}
@@ -229,9 +306,28 @@ function Holotable() {
   }, []);
 
   // Keep the last good map when a poll fails, and say so: never blank.
-  const payload = data && error
+  // Memoised, so a stale map isn't rebuilt (and both scenes redrawn) every render.
+  const payload = React.useMemo(() => (data && error
     ? { ...data, stale: true, stale_reason: [data.stale_reason, 'map fetch failed'].filter(Boolean).join('; ') }
-    : data;
+    : data), [data, error]);
+
+  // What the maps show: the operator's toggles, saved as overrides only.
+  // Storage can throw (private mode, quota), so both directions are guarded.
+  const [focus, setFocus] = React.useState(() => {
+    try { return H.parseSaved(localStorage.getItem(FOCUS_KEY)); } catch (_) { return H.emptyFocus(); }
+  });
+  React.useEffect(() => { try { localStorage.setItem(FOCUS_KEY, H.serializeFocus(focus)); } catch (_) { /* unsaved, still works */ } }, [focus]);
+  const contacts = payload ? payload.contacts : [];
+  const rows = React.useMemo(() => H.projectRows(payload && payload.projects, contacts), [payload]);
+  const battle = React.useMemo(() => H.battleView(contacts, rows, focus, win.selected), [rows, focus, win.selected]);
+  const engagement = React.useMemo(() => ({ contacts: H.engagementView(contacts, focus, win.selected), markers: [] }),
+                                    [payload, focus, win.selected]);
+  // Keyed on the numbers, not the object, so selecting a contact while
+  // focused doesn't re-pan the camera.
+  const fa = focus.focus === null ? null : (battle.anchors[focus.focus] || H.projectAnchor(focus.focus));
+  const fx = fa ? fa.x : null, fy = fa ? fa.y : null;
+  const focusTarget = React.useMemo(() => (fx === null ? null : { x: fx, y: fy }), [fx, fy]);
+  const toggleLayer = (kind, layer) => setFocus(f => H.toggleLayer(f, kind, layer));
   // Count Marlin's state polls, so a clicked mode can expire on the next one.
   const pollSeq = React.useRef(0);
   const seenState = React.useRef(null);
@@ -240,6 +336,9 @@ function Holotable() {
   const onMode = (id) => { setModeOverride({ mode: id, seq: pollSeq.current }); postMarlinMode(encodeURIComponent(id)).catch(() => {}); };
   const select = (id) => dispatch(id ? { type: 'select', id } : { type: 'deselect' });
   const openReader = (id) => dispatch({ type: 'openReader', noteId: id });
+  const followLink = (id) => dispatch({ type: 'followLink', noteId: id });
+  const mapBack = win.selTrail.length > 0 && (
+    <BackButton onClick={() => dispatch({ type: 'selectBack' })} title="Back to the previous contact" style={{ top: 8, right: 14 }} />);
   const contact = payload && win.selected ? payload.contacts.find(c => c.id === win.selected) : null;
 
   const slot = (name) => {
@@ -274,23 +373,35 @@ function Holotable() {
         {frame('engagement', (hero) => (
           <React.Fragment>
             <ForecastLine payload={payload} error={error} hero={hero} />
-            <MapView kind="engagement" payload={payload} live={hero} selected={win.selected} onSelect={select} />
+            <MapView kind="engagement" payload={payload} view={engagement} live={hero} selected={win.selected} onSelect={select} />
+            {hero && mapBack}
             {payload && payload.contacts.length === 0 && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.dim, fontSize: 24, pointerEvents: 'none' }}>
                 No contacts in range
               </div>
             )}
-            {hero && <Legend />}
+            {hero && <Legend kind="engagement" focus={focus} onToggle={toggleLayer} />}
           </React.Fragment>
         ))}
         {frame('battle', (hero) => (
           <React.Fragment>
             {hero && <div style={{ position: 'absolute', top: 8, left: 14, fontSize: 22, color: C.dim, zIndex: 2, pointerEvents: 'none' }}>BATTLE PLAN · by project</div>}
-            <MapView kind="battle" payload={payload} live={hero} selected={win.selected} onSelect={select} />
-            {hero && <Legend />}
+            <MapView kind="battle" payload={payload} view={battle} live={hero} selected={win.selected} onSelect={select}
+                     focusTarget={focusTarget} />
+            {hero && mapBack}
+            {hero && (
+              <ProjectIndex rows={rows} focus={focus}
+                            onToggle={(row) => setFocus(f => H.toggleProject(f, row))}
+                            onFocus={(key) => setFocus(f => H.focusProject(f, key))}
+                            onAll={() => setFocus(f => H.showAll(f, rows))}
+                            onNone={() => setFocus(f => H.showNone(f, rows))}
+                            onDefault={() => setFocus(H.emptyFocus())} />
+            )}
+            {hero && <Legend kind="battle" focus={focus} onToggle={toggleLayer} />}
           </React.Fragment>
         ))}
-        {frame('reader', () => <ReaderView noteId={win.readerNote} onOpen={openReader} />)}
+        {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink}
+                                                canBack={hero && win.readerTrail.length > 0} onBack={() => dispatch({ type: 'readerBack' })} />)}
         {win.selected && (win.hero === 'engagement' || win.hero === 'battle') && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: '100%', pointerEvents: 'none' }}>
             <div style={{ pointerEvents: 'auto' }}>

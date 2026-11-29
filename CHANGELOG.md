@@ -50,7 +50,10 @@
 - Engagement map: distance from centre is time (overdue innermost, sensor ring, a no-date band for undated moves, derelicts in an outer band). Battle plan: contacts clustered by project. three.js 0.170.0, pinned, through an import map; continuous zoom, drag pan, click to select, pulsing hostiles.
 - Intel on select, brief first, with the measured `why`; ELABORATE opens the note in the Reader. Note text is rendered as text only, never markup.
 - Top bar: mode switcher, derelict and inbox counts, service health. A failed poll keeps the last map and marks it STALE.
-- Pure logic in `holotable-ui/{model,windows,intel}.js`, tested with `node --test tests-js/`.
+- Battle plan focus: a project index (toggle a project, double-click to focus, [all] [none] [default]); every active P1 keeps a marker on the map, hollow when it has nothing live; by default only P1s and projects with live signal show, unplotted and derelicts off; shown projects spaced evenly on a wider orbit; moves labelled only inside a focused project. Toggles persist in the browser as overrides only.
+- Both maps: the legend toggles layers. BACK buttons step back through selected contacts and through notes followed in the Reader.
+- `/api/holotable` gains `projects` (name, title, priority, status, p1); `"P1"`-style priorities are read as 1.
+- Pure logic in `holotable-ui/{model,windows,intel,filters}.js`, tested with `node --test tests-js/`.
 - `index.html` and prod are unchanged.
 
 ## Unreleased: holotable backend v1

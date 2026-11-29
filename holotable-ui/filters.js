@@ -13,7 +13,7 @@
 // and rendered elsewhere as text, never markup.
 (function (root) {
   const model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : null;
-  const anchor = (key) => (model || root.Holo).projectAnchor(key);
+  const M = () => model || root.Holo;
 
   const LIVE_LAYERS = ['hostile', 'move', 'body', 'blip'];
   const LIVE = new Set(LIVE_LAYERS);
@@ -82,24 +82,44 @@
     return !(kind === 'battle' && BATTLE_OFF.has(layer));
   }
 
+  // Where each shown project sits: evenly spaced around the orbit, in a fixed
+  // order (by each name's hash), so clusters never pile onto one angle. The
+  // slot set ignores focus, so focusing moves nothing; a toggle is the
+  // operator's own act and may respace. Sorting is O(p log p) in projects.
+  function slotAnchors(rows, focus) {
+    const unfocused = { ...focus, focus: null };
+    const ang = (k) => M().seededAngle('project:' + k);
+    const keys = rows.filter(r => r.key !== NO_PROJECT && (r.p1 || projectVisible(r, unfocused))).map(r => r.key)
+      .sort((a, b) => ang(a) - ang(b) || (a < b ? -1 : a > b ? 1 : 0));
+    return Object.fromEntries(keys.map((k, i) => {
+      const t = (i / keys.length) * 2 * Math.PI;
+      return [k, { x: M().ORBIT * Math.cos(t), y: M().ORBIT * Math.sin(t) }];
+    }));
+  }
+
   // The Battle plan: contacts keyed to their row (so a cluster and its marker
   // share one anchor), filtered by project and layer, the selected contact
   // always kept; plus a marker for every P1, which no toggle can remove.
+  // Moves stay unlabelled unless their project is focused or they are
+  // selected: a ring of titles is the clutter this view exists to remove.
   function battleView(contacts, rows, focus, selected) {
     const keyOf = keyLookup(rows);
     const shown = new Map(rows.map(r => [r.key, projectVisible(r, focus)]));
+    const focused = focus.focus !== null && focus.focus !== undefined;
     const out = [];
     for (const c of contacts || []) {
       const key = keyOf(c.project);
       const keep = c.id === selected || (shown.get(key) !== false && layerVisible('battle', c.layer, focus));
-      if (keep) out.push(key === c.project || (!c.project && key === NO_PROJECT) ? c : { ...c, project: key || null });
+      if (!keep) continue;
+      const quiet = c.layer === 'move' && c.id !== selected && !(focused && focus.focus === key);
+      out.push({ ...c, project: key || null, unlabelled: quiet });
     }
-    const focused = focus.focus !== null && focus.focus !== undefined;
+    const anchors = slotAnchors(rows, focus);
     const markers = rows.filter(r => r.p1).map(r => ({
-      key: r.key, label: r.label, ...anchor(r.key),
+      key: r.key, label: r.label, ...(anchors[r.key] || M().projectAnchor(r.key)),
       hollow: r.live === 0, dim: focused && focus.focus !== r.key,
     }));
-    return { contacts: out, markers };
+    return { contacts: out, markers, anchors };
   }
 
   // The Engagement map filters by layer only: it is time across everything,

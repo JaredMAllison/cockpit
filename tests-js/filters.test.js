@@ -72,13 +72,39 @@ test('focusProject on the focused project again leaves focus', () => {
   assert.equal(f.focus, null);
 });
 
-test('battleView: markers sit on the project anchor and contacts are keyed to their row', () => {
+test('battleView: markers sit on their project anchor and contacts are keyed to their row', () => {
   const rows = F.projectRows(PROJECTS, [c('Tasks/a', 'move', 'Garden')]);
   const v = F.battleView([c('Tasks/a', 'move', 'Garden')], rows, F.emptyFocus(), null);
   assert.equal(v.contacts[0].project, 'garden');
   const g = v.markers.find(x => x.key === 'garden');
-  const M = require('../holotable-ui/model.js');
-  assert.deepEqual({ x: g.x, y: g.y }, M.projectAnchor('garden'));
+  assert.deepEqual({ x: g.x, y: g.y }, v.anchors.garden);
+});
+
+test('battleView spaces shown projects evenly on the ring, in a fixed order', () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ name: `plot-${i}`, title: `Plot ${i}`, p1: true }));
+  const v = F.battleView([], F.projectRows(many, []), F.emptyFocus(), null);
+  const angles = Object.values(v.anchors).map(a => Math.atan2(a.y, a.x)).sort((a, b) => a - b);
+  assert.equal(angles.length, 12);
+  for (let i = 1; i < angles.length; i++) assert.ok(Math.abs(angles[i] - angles[i - 1] - Math.PI / 6) < 1e-9);
+  for (const a of Object.values(v.anchors)) assert.ok(Math.abs(Math.hypot(a.x, a.y) - 0.9) < 1e-9);   // ORBIT
+  const again = F.battleView([], F.projectRows([...many].reverse(), []), F.emptyFocus(), null);
+  assert.deepEqual(again.anchors, v.anchors);
+});
+
+test('focusing a project moves nothing', () => {
+  const rows = rowsOf();
+  const a = F.battleView(CONTACTS, rows, F.emptyFocus(), null).anchors;
+  const b = F.battleView(CONTACTS, rows, F.focusProject(F.emptyFocus(), 'workshop'), null).anchors;
+  assert.deepEqual(b, a);
+});
+
+test('battleView: moves are unlabelled unless their project is focused or they are selected', () => {
+  const rows = rowsOf();
+  const quiet = F.battleView(CONTACTS, rows, F.emptyFocus(), 'Tasks/g2').contacts;
+  assert.equal(quiet.find(x => x.id === 'Tasks/g1').unlabelled, true);
+  assert.ok(!quiet.find(x => x.id === 'Tasks/g2').unlabelled);
+  const focused = F.battleView(CONTACTS, rows, F.focusProject(F.emptyFocus(), 'garden'), null).contacts;
+  assert.ok(!focused.find(x => x.id === 'Tasks/g1').unlabelled);
 });
 
 test('battleView: the selected contact is drawn even when filtered out', () => {

@@ -114,3 +114,19 @@ test('shownMode: a clicked mode shows only until the next poll answers', () => {
   assert.equal(M.shownMode('relaxing', 4, null), 'relaxing');
   assert.equal(M.shownMode(undefined, 0, null), null);
 });
+
+test('battleLayout uses given anchors, and an unlabelled contact has no label', () => {
+  const pts = M.battleLayout([{ id: 'Tasks/a', layer: 'move', project: 'garden', label: 'A', unlabelled: true },
+                              { id: 'Tasks/b', layer: 'hostile', project: 'garden', label: 'B' }],
+                             { garden: { x: 0.6, y: 0 } });
+  for (const p of pts) assert.ok(Math.hypot(p.x - 0.6, p.y) < 0.2);
+  assert.equal(pts.find(p => p.id === 'Tasks/a').label, null);
+  assert.equal(pts.find(p => p.id === 'Tasks/b').label, 'B');
+  assert.deepEqual(M.projectAnchors([{ project: 'garden' }], { garden: { x: 0.6, y: 0 } }), [{ name: 'garden', x: 0.6, y: 0 }]);
+});
+
+test('project orbit is 0.9: wide enough for 16 labelled clusters, inside the 1.25 drift band', () => {
+  assert.equal(M.ORBIT, 0.9);
+  const a = M.projectAnchor('garden');
+  assert.ok(Math.abs(Math.hypot(a.x, a.y) - 0.9) < 1e-9);
+});

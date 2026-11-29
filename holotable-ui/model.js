@@ -31,6 +31,9 @@
 
   const LABELLED = new Set(['hostile', 'move']);
   const INNER = 0.15, OUTER = 1.0, NODATE = 1.07, FLOTSAM = 1.15, DRIFT = 1.25;
+  // Battle plan: projects orbit here; clusters spread up to 0.19 around it, so
+  // the outermost contact (1.09) stays inside the unprojected drift band.
+  const ORBIT = 0.9;
 
   function point(contact, r, angle) {
     return {
@@ -39,7 +42,7 @@
       x: r * Math.cos(angle),
       y: r * Math.sin(angle),
       r,
-      label: LABELLED.has(contact.layer) ? (contact.label || contact.id) : null,
+      label: LABELLED.has(contact.layer) && !contact.unlabelled ? (contact.label || contact.id) : null,
     };
   }
 
@@ -82,18 +85,23 @@
   // comes back exactly where it was, and a P1 marker sits on its cluster.
   function projectAnchor(name) {
     const pa = seededAngle('project:' + name);
-    return { x: 0.6 * Math.cos(pa), y: 0.6 * Math.sin(pa) };
+    return { x: ORBIT * Math.cos(pa), y: ORBIT * Math.sin(pa) };
   }
 
-  // Battle plan: every contact, grouped by project. Each project holds a fixed
-  // orbit position from its own name; its contacts cluster around it.
-  // Unprojected contacts drift in an outer band.
-  function battleLayout(contacts) {
+  // `anchors` ({key: {x, y}}, from filters.battleView) overrides the hashed
+  // position, so shown projects can be spaced evenly; own keys only.
+  const anchorIn = (anchors, key) =>
+    (anchors && Object.prototype.hasOwnProperty.call(anchors, key)) ? anchors[key] : projectAnchor(key);
+
+  // Battle plan: every contact, grouped by project. Each project holds an
+  // orbit position (given, or fixed from its own name); its contacts cluster
+  // around it. Unprojected contacts drift in an outer band.
+  function battleLayout(contacts, anchors) {
     const out = [];
     for (const c of contacts) {
       const own = seededAngle(c.id);
       if (!c.project) { out.push(point(c, DRIFT + (fnv1a(c.id) % 100) / 1000, own)); continue; }
-      const { x: cx, y: cy } = projectAnchor(c.project);
+      const { x: cx, y: cy } = anchorIn(anchors, c.project);
       const spread = 0.05 + (fnv1a('r:' + c.id) % 100) / 700; // 0.05..0.19
       const x = cx + spread * Math.cos(own), y = cy + spread * Math.sin(own);
       const p = point(c, Math.hypot(x, y), 0);
@@ -104,11 +112,11 @@
   }
 
   // Projects' anchor points, for orbit labels on the battle plan.
-  function projectAnchors(contacts) {
+  function projectAnchors(contacts, anchors) {
     const seen = new Map();
     for (const c of contacts) {
       if (!c.project || seen.has(c.project)) continue;
-      seen.set(c.project, { name: c.project, ...projectAnchor(c.project) });
+      seen.set(c.project, { name: c.project, ...anchorIn(anchors, c.project) });
     }
     return [...seen.values()];
   }
@@ -146,7 +154,7 @@
     return polled || null;
   }
 
-  const api = { shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { ORBIT, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
