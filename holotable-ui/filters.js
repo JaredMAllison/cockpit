@@ -26,38 +26,47 @@
 
   const lower = (s) => String(s).trim().toLowerCase();
 
-  // Lookup from any spelling of a project (slug or title, any case) to its row key.
-  function keyLookup(rows) {
+  // Lookup from any spelling of a project (slug or title, any case) to its row
+  // key. Slugs are entered first and titles never overwrite them, so a title
+  // that equals another project's slug can't steal its contacts. projectRows
+  // and battleView both resolve through this one rule, so a row's count and
+  // its cluster always agree.
+  function resolver(entries) {
     const m = new Map();
-    for (const r of rows) {
-      if (r.key === NO_PROJECT) continue;
-      m.set(lower(r.key), r.key);
-      m.set(lower(r.label), r.key);
-    }
-    return (raw) => (raw ? (m.get(lower(raw)) ?? String(raw)) : NO_PROJECT);
+    for (const [key] of entries) m.set(lower(key), key);
+    for (const [key, title] of entries) if (!m.has(lower(title))) m.set(lower(title), key);
+    return m;
+  }
+  function keyLookup(rows) {
+    const m = resolver(rows.filter(r => r.key !== NO_PROJECT).map(r => [r.key, r.label]));
+    return (raw) => (raw ? (m.get(lower(raw)) ?? lower(raw)) : NO_PROJECT);
   }
 
   // One row per project: every project the backend lists (so a P1 with no
   // contacts is still there), plus any project named only by contacts, plus
   // one "(no project)" row. One pass over projects, one over contacts: O(n).
   function projectRows(payloadProjects, contacts) {
-    const rows = new Map(), names = new Map();
+    const rows = new Map();
     for (const p of Array.isArray(payloadProjects) ? payloadProjects : []) {
       if (!p || !p.name || rows.has(String(p.name))) continue;
       const key = String(p.name);
       rows.set(key, { key, label: String(p.title || key), p1: p.p1 === true, live: 0, total: 0 });
-      names.set(lower(key), key);
-      names.set(lower(p.title || key), key);
     }
+    const names = resolver([...rows.values()].map(r => [r.key, r.label]));
     for (const c of contacts || []) {
       let key = NO_PROJECT;
       if (c.project) {
         key = names.get(lower(c.project));
         if (key === undefined) {
-          key = String(c.project);
-          names.set(lower(key), key);
-          rows.set(key, { key, label: key, p1: false, live: 0, total: 0 });
+          // Named only by contacts: keyed by its lower-cased spelling and
+          // labelled with the spelling that sorts first, so contact order
+          // (which changes between polls) can't change either.
+          key = lower(c.project);
+          names.set(key, key);
+          rows.set(key, { key, label: String(c.project).trim(), p1: false, live: 0, total: 0, contactOnly: true });
         }
+        const r0 = rows.get(key), spelled = String(c.project).trim();
+        if (r0.contactOnly && spelled < r0.label) r0.label = spelled;
       } else if (!rows.has(NO_PROJECT)) {
         rows.set(NO_PROJECT, { key: NO_PROJECT, label: '(no project)', p1: false, live: 0, total: 0 });
       }
@@ -118,6 +127,14 @@
       out.push({ ...c, project: key || null, unlabelled: quiet });
     }
     const anchors = slotAnchors(rows, focus);
+    // A selected contact kept from a hidden project with no slot has no
+    // cluster to sit in; at its hashed spot it would read as part of whatever
+    // cluster is there. It goes to the empty centre, under its project's name.
+    for (const c of out) {
+      if (c.project && c.id === selected && shown.get(c.project) === false && !anchors[c.project]) {
+        anchors[c.project] = { x: 0, y: 0 };
+      }
+    }
     const markers = rows.filter(r => r.p1).map(r => ({
       key: r.key, label: r.label, ...(anchors[r.key] || M().projectAnchor(r.key)),
       hollow: r.live === 0, dim: focused && focus.focus !== r.key,
@@ -129,6 +146,12 @@
   // and hiding a project there could hide a hostile.
   function engagementView(contacts, focus, selected) {
     return (contacts || []).filter(c => c.id === selected || layerVisible('engagement', c.layer, focus));
+  }
+
+  // Focus on a project that has left the data (completed, renamed) would pan
+  // to empty space; the screen ends the focus and says why.
+  function focusLost(focus, rows) {
+    return focus.focus !== null && focus.focus !== undefined && !rows.some(r => r.key === focus.focus);
   }
 
   function toggleProject(focus, row) {
@@ -171,7 +194,7 @@
 
   const api = {
     LIVE_LAYERS, emptyFocus, projectRows, projectVisible, layerVisible, battleView, engagementView,
-    toggleProject, toggleLayer, focusProject, showAll, showNone, parseSaved, serializeFocus, nextClick,
+    toggleProject, toggleLayer, focusProject, focusLost, showAll, showNone, parseSaved, serializeFocus, nextClick,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);

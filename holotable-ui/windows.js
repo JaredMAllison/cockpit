@@ -21,12 +21,20 @@
   // capped so a long session can't grow it without bound (oldest dropped).
   const HISTORY_MAX = 50;
   const push = (trail, item) => (item == null ? trail : [...trail, item].slice(-HISTORY_MAX));
+  // Moving from `from` to `to`: record `from`, and never leave `to` itself on
+  // top of the trail, or BACK would land on what is already showing.
+  const step = (trail, from, to) => {
+    const t = push(trail, from);
+    let n = t.length;
+    while (n && t[n - 1] === to) n--;
+    return n === t.length ? t : t.slice(0, n);
+  };
 
   // Leaving a selection (for another contact, or ESC) records it, so BACK
   // returns to it. Reselecting the same contact is not a step.
   function moveSelection(state, id) {
     if (id === state.selected) return state;
-    return { ...state, selected: id, selTrail: push(state.selTrail, state.selected) };
+    return { ...state, selected: id, selTrail: step(state.selTrail, state.selected, id) };
   }
 
   function windowsReducer(state, action) {
@@ -37,7 +45,7 @@
       // ELABORATE opens a note fresh: a new trail, not a step in the old one.
       case 'openReader': return { ...promote(state, 'reader'), readerNote: action.noteId, readerTrail: [] };
       case 'followLink': return { ...promote(state, 'reader'), readerNote: action.noteId,
-                                  readerTrail: push(state.readerTrail, state.readerNote) };
+                                  readerTrail: step(state.readerTrail, state.readerNote, action.noteId) };
       case 'readerBack':
         if (!state.readerTrail.length) return state;
         return { ...state, readerNote: state.readerTrail[state.readerTrail.length - 1], readerTrail: state.readerTrail.slice(0, -1) };

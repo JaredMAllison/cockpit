@@ -116,7 +116,7 @@ function Legend({ kind, focus, onToggle }) {
 
 // The Battle plan's project index. Click toggles a project; double-click
 // focuses on it. A P1's marker stays on the map whatever its row says.
-function ProjectIndex({ rows, focus, onToggle, onFocus, onAll, onNone, onDefault }) {
+function ProjectIndex({ rows, focus, note, onToggle, onFocus, onAll, onNone, onDefault }) {
   const clickTimer = React.useRef(null);
   const pending = React.useRef(null);
   // A double-click also fires two clicks: hold the single-click toggle briefly
@@ -146,6 +146,7 @@ function ProjectIndex({ rows, focus, onToggle, onFocus, onAll, onNone, onDefault
               <button onClick={onDefault} style={{ ...btn, marginRight: 0 }}>[default]</button>
             </React.Fragment>}
       </div>
+      {note && <div style={{ color: C.move, fontSize: 15, padding: '2px 0' }}>{note}</div>}
       {rows.map(r => {
         const shown = H.projectVisible(r, focus);
         const glyph = r.p1 && r.live === 0 ? '◇' : shown ? '■' : '□';
@@ -322,17 +323,29 @@ function Holotable() {
     try { return H.parseSaved(localStorage.getItem(FOCUS_KEY)); } catch (_) { return H.emptyFocus(); }
   });
   React.useEffect(() => { try { localStorage.setItem(FOCUS_KEY, H.serializeFocus(focus)); } catch (_) { /* unsaved, still works */ } }, [focus]);
-  const contacts = payload ? payload.contacts : [];
-  const rows = React.useMemo(() => H.projectRows(payload && payload.projects, contacts), [payload]);
-  const battle = React.useMemo(() => H.battleView(contacts, rows, focus, win.selected), [rows, focus, win.selected]);
+  // Memoised, so every hook below can list it honestly as a dependency.
+  const contacts = React.useMemo(() => (payload ? payload.contacts : []), [payload]);
+  const rows = React.useMemo(() => H.projectRows(payload && payload.projects, contacts), [payload, contacts]);
+  const battle = React.useMemo(() => H.battleView(contacts, rows, focus, win.selected), [contacts, rows, focus, win.selected]);
   const engagement = React.useMemo(() => ({ contacts: H.engagementView(contacts, focus, win.selected), markers: [] }),
-                                    [payload, focus, win.selected]);
+                                    [contacts, focus, win.selected]);
+  // A focused project that leaves the data (completed, renamed): end the
+  // focus and say why, rather than pan to empty space. The note stays until
+  // the operator next uses the index or a legend.
+  const lost = payload ? H.focusLost(focus, rows) : false;
+  const [lostNote, setLostNote] = React.useState(null);
+  React.useEffect(() => {
+    if (!lost) return;
+    setLostNote(`${focus.focus} left the map, focus ended`);
+    setFocus(f => ({ ...f, focus: null }));
+  }, [lost]);
+  const act = (fn) => { setLostNote(null); setFocus(fn); };
   // Keyed on the numbers, not the object, so selecting a contact while
   // focused doesn't re-pan the camera.
-  const fa = focus.focus === null ? null : (battle.anchors[focus.focus] || H.projectAnchor(focus.focus));
+  const fa = focus.focus === null || lost ? null : (battle.anchors[focus.focus] || H.projectAnchor(focus.focus));
   const fx = fa ? fa.x : null, fy = fa ? fa.y : null;
   const focusTarget = React.useMemo(() => (fx === null ? null : { x: fx, y: fy }), [fx, fy]);
-  const toggleLayer = (kind, layer) => setFocus(f => H.toggleLayer(f, kind, layer));
+  const toggleLayer = (kind, layer) => act(f => H.toggleLayer(f, kind, layer));
   // Count Marlin's state polls, so a clicked mode can expire on the next one.
   const pollSeq = React.useRef(0);
   const seenState = React.useRef(null);
@@ -395,12 +408,12 @@ function Holotable() {
                      focusTarget={focusTarget} />
             {hero && mapBack}
             {hero && (
-              <ProjectIndex rows={rows} focus={focus}
-                            onToggle={(row) => setFocus(f => H.toggleProject(f, row))}
-                            onFocus={(key) => setFocus(f => H.focusProject(f, key))}
-                            onAll={() => setFocus(f => H.showAll(f, rows))}
-                            onNone={() => setFocus(f => H.showNone(f, rows))}
-                            onDefault={() => setFocus(H.emptyFocus())} />
+              <ProjectIndex rows={rows} focus={focus} note={lostNote}
+                            onToggle={(row) => act(f => H.toggleProject(f, row))}
+                            onFocus={(key) => act(f => H.focusProject(f, key))}
+                            onAll={() => act(f => H.showAll(f, rows))}
+                            onNone={() => act(f => H.showNone(f, rows))}
+                            onDefault={() => act(H.emptyFocus())} />
             )}
             {hero && <Legend kind="battle" focus={focus} onToggle={toggleLayer} />}
           </React.Fragment>

@@ -54,6 +54,7 @@
 - Both maps: the legend toggles layers. BACK buttons step back through selected contacts and through notes followed in the Reader.
 - `/api/holotable` gains `projects` (name, title, priority, status, p1); `"P1"`-style priorities are read as 1.
 - Pure logic in `holotable-ui/{model,windows,intel,filters}.js`, tested with `node --test tests-js/`.
+- Review follow-ups: BACK never lands on what is already showing; a project's slug beats another project's identical title, so a row's count and its cluster agree; a project named only by tasks keeps one key across spellings and polls; a selected task from a hidden project draws at the map's centre, not inside another cluster; a focused project that leaves the data ends the focus with a note.
 - `index.html` and prod are unchanged.
 
 ## Unreleased: holotable backend v1

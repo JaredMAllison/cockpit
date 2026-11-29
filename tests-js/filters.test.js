@@ -191,3 +191,53 @@ test('a click on another row while one is pending flushes the pending toggle, ne
   assert.deepEqual(F.nextClick(a, b), { flush: a, pending: b });
   assert.deepEqual(F.nextClick(a, a), { flush: null, pending: a });   // same row twice is a double-click in the making
 });
+
+// A row's count and its cluster must agree on which project a contact is in.
+test('a title equal to another project\'s slug: the slug wins, in the count and on the map', () => {
+  const projects = [
+    { name: 'garden', title: 'Workshop', p1: false },
+    { name: 'workshop', title: 'Workshop Bench', p1: false },
+  ];
+  const contacts = [c('Tasks/x', 'move', 'workshop')];
+  const rows = F.projectRows(projects, contacts);
+  const by = Object.fromEntries(rows.map(r => [r.key, r]));
+  assert.equal(by.workshop.total, 1);
+  assert.equal(by.garden.total, 0);
+  const view = F.battleView(contacts, rows, F.emptyFocus(), null);
+  assert.equal(view.contacts[0].project, 'workshop');
+});
+
+// Contact order changes between polls; a key that follows it loses the
+// operator's toggle and moves the cluster.
+test('a contact-only project keeps one key and label whatever spelling comes first', () => {
+  const a = F.projectRows([], [c('Tasks/1', 'move', 'Shed'), c('Tasks/2', 'move', 'shed')]);
+  const b = F.projectRows([], [c('Tasks/2', 'move', 'shed'), c('Tasks/1', 'move', 'Shed')]);
+  const strip = (rows) => rows.map(r => [r.key, r.label, r.total]);
+  assert.deepEqual(strip(a), strip(b));
+  assert.equal(a.filter(r => r.key !== '').length, 1);
+});
+
+// A selected contact from a hidden, unslotted project has no cluster of its
+// own on the map; at its hashed spot it reads as part of whichever cluster
+// is there. It goes to the empty centre instead, under its project's name.
+test('a selected contact from a hidden unslotted project is drawn at the centre', () => {
+  const rows = rowsOf();   // workshop: not P1, nothing live, so hidden by default
+  const view = F.battleView(CONTACTS, rows, F.emptyFocus(), 'Tasks/w1');
+  assert.deepEqual(ids(view.contacts.filter(x => x.project === 'workshop')), ['Tasks/w1']);
+  assert.deepEqual(view.anchors.workshop, { x: 0, y: 0 });
+});
+
+test('a selected contact from a hidden P1 stays at its P1 slot', () => {
+  const rows = rowsOf();
+  const hidden = F.toggleProject(F.emptyFocus(), rows.find(r => r.key === 'garden'));
+  const before = F.battleView(CONTACTS, rows, F.emptyFocus(), null).anchors.garden;
+  assert.deepEqual(F.battleView(CONTACTS, rows, hidden, 'Tasks/g1').anchors.garden, before);
+});
+
+// Focus on a project that has since left the data would pan to empty space.
+test('focusLost: true only when the focused project has no row', () => {
+  const rows = rowsOf();
+  assert.equal(F.focusLost(F.focusProject(F.emptyFocus(), 'garden'), rows), false);
+  assert.equal(F.focusLost(F.focusProject(F.emptyFocus(), 'gone'), rows), true);
+  assert.equal(F.focusLost(F.emptyFocus(), rows), false);
+});

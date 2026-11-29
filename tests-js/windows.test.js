@@ -97,3 +97,17 @@ test('dataRefreshed leaves the trails alone', () => {
   const s = run([{ type: 'select', id: 'A' }, { type: 'select', id: 'B' }]);
   assert.equal(W2.windowsReducer(s, { type: 'dataRefreshed' }), s);
 });
+
+// A BACK that lands on what is already showing looks like a dead button.
+test('select A, ESC, select A: the trail no longer ends at A, so BACK is not a no-op', () => {
+  let s = r(initialWindows(), { type: 'select', id: 'A' });
+  s = r(s, { type: 'deselect' });
+  s = r(s, { type: 'select', id: 'A' });
+  assert.deepEqual(s.selTrail, []);
+});
+
+test('following a link to the note already open adds no step', () => {
+  let s = r(initialWindows(), { type: 'openReader', noteId: 'n1' });
+  s = r(s, { type: 'followLink', noteId: 'n1' });
+  assert.deepEqual(s.readerTrail, []);
+});
