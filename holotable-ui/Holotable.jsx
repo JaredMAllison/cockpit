@@ -176,7 +176,7 @@ function BackButton({ onClick, title, style }) {
 }
 
 // The Reader: a note as text blocks. Never markup (see intel.js).
-function ReaderView({ noteId, onOpen, canBack, onBack }) {
+function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs }) {
   const [state, setState] = React.useState({ text: null, error: null, links: [] });
   React.useEffect(() => {
     if (!noteId) return;
@@ -191,6 +191,20 @@ function ReaderView({ noteId, onOpen, canBack, onBack }) {
     fetch(iurl).then(r => r.ok ? r.json() : null).then(d => alive && d && setState(s => ({ ...s, links: d.out || [] }))).catch(() => {});
     return () => { alive = false; };
   }, [noteId]);
+  // During a scan the file changes as steps are agreed: re-read it quietly.
+  // Same text keeps the same state (no re-render); a failed re-read keeps
+  // what is showing. Never back to "reading…", so the scroll stays put.
+  React.useEffect(() => {
+    const url = noteId && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
+    if (!url) return;
+    let alive = true;
+    const t = setInterval(() => {
+      fetch(url).then(r => (r.ok ? r.text() : null))
+        .then(text => alive && text !== null && setState(s => (s.text === text ? s : { ...s, text, error: null })))
+        .catch(() => {});
+    }, refreshMs);
+    return () => { alive = false; clearInterval(t); };
+  }, [noteId, refreshMs]);
 
   if (!noteId) return <div style={{ padding: 40, color: C.dim, fontSize: 22 }}>Select a contact, then ELABORATE ▸ to read it here.</div>;
   return (
@@ -221,7 +235,7 @@ function ReaderView({ noteId, onOpen, canBack, onBack }) {
 const linkBtn = { display: 'block', background: 'none', border: 'none', color: C.move, fontFamily: FONT, fontSize: 18, cursor: 'pointer', padding: '2px 0', textAlign: 'left' };
 
 // Intel: brief first, with the measured reasons ("why is this red?").
-function IntelPanel({ id, contact, onClose, onElaborate, onSelect }) {
+function IntelPanel({ id, contact, onClose, onElaborate, onSelect, onScan }) {
   const [intel, setIntel] = React.useState({ data: null, error: null });
   React.useEffect(() => {
     let alive = true;
@@ -257,7 +271,11 @@ function IntelPanel({ id, contact, onClose, onElaborate, onSelect }) {
           {contact.why.map((w, i) => <div key={i}>{w.measure}: {String(w.value)} <span style={{ opacity: 0.7 }}>({w.source})</span></div>)}
         </div>
       )}
-      {intel.data && <button onClick={() => onElaborate(id)} style={{ ...linkBtn, marginTop: 10, fontSize: 20 }}>ELABORATE ▸</button>}
+      <div style={{ display: 'flex', gap: 24, marginTop: 10 }}>
+        {intel.data && <button onClick={() => onElaborate(id)} style={{ ...linkBtn, fontSize: 20 }}>ELABORATE ▸</button>}
+        {H.scanCommand(id) && <button onClick={() => onScan(id)} title="Break this task into steps with Claude in Spellbook"
+                                      style={{ ...linkBtn, fontSize: 20 }}>SCAN ▸</button>}
+      </div>
     </div>
   );
 }
@@ -359,13 +377,32 @@ function Holotable() {
     <BackButton onClick={() => dispatch({ type: 'selectBack' })} title="Back to the previous contact" style={{ top: 8, right: 14 }} />);
   const contact = payload && win.selected ? payload.contacts.find(c => c.id === win.selected) : null;
 
+  // Scan view: Spellbook and the Reader share the hero space under a header
+  // line; the maps take the tile column. Frames move, never remount.
+  const arr = H.arrangement(win);
+  const SCAN_BAR = 30;
   const slot = (name) => {
-    if (win.hero === name) return { left: 0, top: 0, width: '78%', height: '100%' };
-    const i = win.tiles.indexOf(name);
-    return { left: 'calc(78% + 6px)', top: `calc(${i * 33.333}% + ${i ? 3 : 0}px)`, width: 'calc(22% - 6px)', height: 'calc(33.333% - 4px)' };
+    const h = arr.heroes.indexOf(name);
+    if (h >= 0) {
+      const top = win.scan ? SCAN_BAR : 0;
+      if (arr.heroes.length === 1) return { left: 0, top, width: '78%', height: `calc(100% - ${top}px)` };
+      return { left: h ? 'calc(39% + 3px)' : 0, top, width: 'calc(39% - 3px)', height: `calc(100% - ${top}px)` };
+    }
+    const i = arr.tiles.indexOf(name), n = arr.tiles.length, pct = 100 / n;
+    return { left: 'calc(78% + 6px)', top: `calc(${i * pct}% + ${i ? 3 : 0}px)`, width: 'calc(22% - 6px)', height: `calc(${pct}% - 4px)` };
   };
+  const startScan = (id) => {
+    const cmd = H.scanCommand(id);
+    if (!cmd) return;
+    // Copying needs a secure origin (localhost is; a LAN IP is not). The
+    // header always shows the command too, selectable, so a failed copy costs nothing.
+    try { navigator.clipboard.writeText(cmd).catch(() => {}); } catch (_) { /* header fallback */ }
+    dispatch({ type: 'startScan', noteId: id });
+  };
+  const scanCmd = win.scan ? H.scanCommand(win.scan.noteId) : null;
+  const scanned = win.scan && payload ? payload.contacts.find(c => c.id === win.scan.noteId) : null;
   const frame = (name, child) => {
-    const hero = win.hero === name;
+    const hero = arr.heroes.includes(name);
     return (
       <div key={name} style={{ position: 'absolute', ...slot(name), border: `1px solid ${hero ? C.edge : '#12343d'}`,
                                background: C.bg, overflow: 'hidden', transition: 'all 0.18s ease' }}>
@@ -385,6 +422,17 @@ function Holotable() {
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: FONT }}>
       <TopBar payload={payload} health={health} mode={mode} onMode={onMode} />
       <div style={{ position: 'relative', flex: 1, margin: 6 }}>
+        {win.scan && (
+          <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: SCAN_BAR - 4, display: 'flex', alignItems: 'center',
+                        gap: 10, fontSize: 18, color: C.dim, borderBottom: `1px solid ${C.edge}`, overflow: 'hidden', whiteSpace: 'nowrap' }}>
+            <span style={{ color: C.move }}>SCANNING</span>
+            <span style={{ color: C.text, overflow: 'hidden', textOverflow: 'ellipsis' }}>{scanned ? scanned.label : win.scan.noteId}</span>
+            <span>· paste into Claude in Spellbook:</span>
+            <span style={{ color: C.text, userSelect: 'all' }}>{scanCmd}</span>
+            <span style={{ flex: 1 }} />
+            <button onClick={() => dispatch({ type: 'endScan' })} style={{ ...linkBtn, display: 'inline', fontSize: 18, color: C.dim }}>✕ end scan view</button>
+          </div>
+        )}
         {frame('spellbook', () => ttydPort
           ? <iframe src={`http://localhost:${ttydPort}`} title="Spellbook" style={{ width: '100%', height: '100%', border: 'none', background: '#000' }} />
           : <div style={{ padding: 20, color: C.dim }}>Resolving operator…</div>)}
@@ -418,12 +466,12 @@ function Holotable() {
             {hero && <Legend kind="battle" focus={focus} onToggle={toggleLayer} />}
           </React.Fragment>
         ))}
-        {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink}
+        {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink} refreshMs={win.scan ? 2000 : 0}
                                                 canBack={hero && win.readerTrail.length > 0} onBack={() => dispatch({ type: 'readerBack' })} />)}
-        {win.selected && (win.hero === 'engagement' || win.hero === 'battle') && (
+        {win.selected && !win.scan && (win.hero === 'engagement' || win.hero === 'battle') && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: '100%', pointerEvents: 'none' }}>
             <div style={{ pointerEvents: 'auto' }}>
-              <IntelPanel id={win.selected} contact={contact} onClose={() => select(null)} onElaborate={openReader} onSelect={select} />
+              <IntelPanel id={win.selected} contact={contact} onClose={() => select(null)} onElaborate={openReader} onSelect={select} onScan={startScan} />
             </div>
           </div>
         )}

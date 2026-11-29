@@ -55,6 +55,7 @@
 - `/api/holotable` gains `projects` (name, title, priority, status, p1); `"P1"`-style priorities are read as 1.
 - Pure logic in `holotable-ui/{model,windows,intel,filters}.js`, tested with `node --test tests-js/`.
 - Review follow-ups: BACK never lands on what is already showing; a project's slug beats another project's identical title, so a row's count and its cluster agree; a project named only by tasks keeps one key across spellings and polls; a selected task from a hidden project draws at the map's centre, not inside another cluster; a focused project that leaves the data ends the focus with a note.
+- Scan: a SCAN button on a task's intel copies `/marlin-scan` and opens Spellbook and the Reader side by side under a header that also shows the command; the Reader re-reads every 2 s while the scan is open. Ending scan view restores the earlier layout. A task carrying a `Scan open:` line counts as unscanned.
 - `index.html` and prod are unchanged.
 
 ## Unreleased: holotable backend v1
