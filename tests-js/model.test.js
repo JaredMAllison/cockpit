@@ -35,6 +35,16 @@ test('engagement: an undated hostile is still on the map, innermost', () => {
   assert.equal(pts['Tasks/hold'].r, 0.15);
 });
 
+test('engagement: an undated move sits in a no-date band, outside the dated map, inside the derelicts', () => {
+  const pts = byId(M.engagementLayout([
+    c('Tasks/next-step', 'move', null), c('Tasks/old', 'derelict', -30), c('Tasks/idle', 'body', null),
+  ], 7));
+  const r = pts['Tasks/next-step'].r;
+  assert.ok(r > 1.0 && r < pts['Tasks/old'].r, `no-date band r=${r}`);
+  assert.equal(pts['Tasks/next-step'].label, null);   // unlabelled like derelicts; the selected one is labelled by the scene
+  assert.equal(pts['Tasks/idle'], undefined);   // other undated contacts stay off this view
+});
+
 test('labels only for hostile and move', () => {
   const pts = byId(M.engagementLayout([
     c('Tasks/h', 'hostile', 1), c('Tasks/m', 'move', 2), c('Tasks/b', 'blip', 3), c('Tasks/y', 'body', 4),

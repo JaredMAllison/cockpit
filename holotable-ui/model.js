@@ -30,7 +30,7 @@
   }
 
   const LABELLED = new Set(['hostile', 'move']);
-  const INNER = 0.15, OUTER = 1.0, FLOTSAM = 1.15, DRIFT = 1.25;
+  const INNER = 0.15, OUTER = 1.0, NODATE = 1.07, FLOTSAM = 1.15, DRIFT = 1.25;
 
   function point(contact, r, angle) {
     return {
@@ -55,8 +55,15 @@
       const t = c.trajectory;
       if (!t) {
         // A hostile with no date (a silent hold, a stale wait) is still a live
-        // fire: keep it on the map, innermost. Other undated contacts are off.
+        // fire: keep it on the map, innermost. An undated move (a project's next
+        // step) has no distance to plot, so it waits in a no-date band just past
+        // the dated map, inside the derelicts. Other undated contacts are off.
         if (c.layer === 'hostile') out.push(point(c, INNER, angle));
+        else if (c.layer === 'move') {
+          // Unlabelled, like the derelicts: a full ring of titles at one radius
+          // smears into the live labels. Selecting a dot still labels it.
+          const p = point(c, NODATE, angle); p.label = null; out.push(p);
+        }
         continue;
       }
       if (t.days_out > hi) continue;
