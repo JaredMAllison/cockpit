@@ -86,3 +86,9 @@ test('forecastText formats', () => {
     'STALE: projects unreachable · TARGETS: 2 OF 3 ON TRACK');
   assert.equal(M.forecastText(null), 'WAITING FOR MAP');
 });
+
+test('seededAngle spreads ids that differ only at the end (real ids share "Tasks/")', () => {
+  const octants = new Set();
+  for (let i = 0; i < 40; i++) octants.add(Math.floor(M.seededAngle(`Tasks/sample-${i}`) / (Math.PI / 4)));
+  assert.ok(octants.size >= 7, `only ${octants.size} of 8 octants used`);
+});

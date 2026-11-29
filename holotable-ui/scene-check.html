@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holotable scene check</title>
+  <!-- Manual check page for scene.js. 40 invented contacts; no vault data. -->
+  <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }</script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #04131a; color: #9fc6d0; font: 14px monospace; }
+    #view { width: 100%; height: calc(100% - 28px); display: block; touch-action: none; }
+    #log { height: 28px; line-height: 28px; padding: 0 8px; }
+  </style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="log">click a dot</div>
+  <script src="model.js"></script>
+  <script type="module">
+    import './scene.js';
+    const layers = ['hostile', 'move', 'body', 'blip', 'unplotted', 'derelict'];
+    const contacts = Array.from({ length: 40 }, (_, i) => {
+      const layer = layers[i % layers.length];
+      const days = layer === 'derelict' ? -30 : (i % 17) - 4;
+      return { id: `Tasks/sample-${i}`, label: `Sample contact ${i}`, layer, project: i % 3 ? `Project ${i % 4}` : null,
+               trajectory: { days_out: days, in_ring: days <= 7 } };
+    });
+    const log = document.getElementById('log');
+    const scene = HoloScene.createScene(document.getElementById('view'), {
+      onSelect: (id) => { log.textContent = 'selected: ' + id; draw(id); },
+    });
+    const pts = Holo.engagementLayout(contacts, 7);
+    function draw(selected) { scene.update(pts, { rings: [Holo.ringRadius(7)], selected }); }
+    draw(null);
+
+    // ?selftest: click the first point and wheel-zoom, then report into #log
+    // (lets a headless browser verify picking without a human).
+    if (location.search.includes('selftest')) {
+      setTimeout(() => {
+        const c = document.getElementById('view'), r = c.getBoundingClientRect();
+        const p = pts[0], view = 1.45, aspect = r.width / r.height;
+        const sx = r.left + ((p.x / (view * aspect)) + 1) / 2 * r.width;
+        const sy = r.top + (1 - p.y / view) / 2 * r.height;
+        const ev = (t) => new PointerEvent(t, { pointerId: 7, clientX: sx, clientY: sy, bubbles: true });
+        c.dispatchEvent(ev('pointerdown')); c.dispatchEvent(ev('pointerup'));
+        const picked = log.textContent;
+        c.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
+        log.textContent = `SELFTEST expected=${p.id} got=[${picked}]`;
+        document.title = 'done';
+      }, 800);
+    }
+  </script>
+</body>
+</html>
