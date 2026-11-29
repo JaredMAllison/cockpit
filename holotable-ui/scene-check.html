@@ -30,7 +30,12 @@
       onSelect: (id) => { log.textContent = 'selected: ' + id; draw(id); },
     });
     const pts = Holo.engagementLayout(contacts, 7);
-    function draw(selected) { scene.update(pts, { rings: [Holo.ringRadius(7)], selected }); }
+    // Two invented P1 markers: one with live contacts (filled), one with none and dimmed (hollow, faint).
+    const markers = [
+      { key: 'garden', label: 'Garden', ...Holo.projectAnchor('garden'), hollow: false, dim: false },
+      { key: 'paperwork', label: 'Paperwork', ...Holo.projectAnchor('paperwork'), hollow: true, dim: true },
+    ];
+    function draw(selected) { scene.update(pts, { rings: [Holo.ringRadius(7)], selected, markers }); }
     draw(null);
 
     // ?selftest: click the first point and wheel-zoom, then report into #log
@@ -45,7 +50,8 @@
         c.dispatchEvent(ev('pointerdown')); c.dispatchEvent(ev('pointerup'));
         const picked = log.textContent;
         c.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true, cancelable: true }));
-        log.textContent = `SELFTEST expected=${p.id} got=[${picked}]`;
+        const st = scene.stats ? scene.stats() : {};
+        log.textContent = `SELFTEST expected=${p.id} got=[${picked}] markers: ${st.markers}`;
         document.title = 'done';
       }, 800);
     }

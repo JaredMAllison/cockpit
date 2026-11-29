@@ -1,11 +1,13 @@
 // holotable-ui/scene.js — the three.js holotable: one canvas, one map view.
 // ES module, loaded through holotable.html's import map (three@0.170.0, pinned).
 //
-//   createScene(canvas, { onSelect(id) }) -> { update(points, opts), setLive(bool), dispose() }
+//   createScene(canvas, { onSelect(id) })
+//     -> { update(points, opts), setLive(bool), resetView(), focus(x, y, zoom), stats(), dispose() }
 //
 // points come from Holo.engagementLayout / Holo.battleLayout (model.js):
 //   [{ id, layer, x, y, r, label|null }]
-// opts: { rings: [radius...], selected: id|null, anchors: [{name, x, y}] }
+// opts: { rings: [radius...], selected: id|null, anchors: [{name, x, y}],
+//         markers: [{key, label, x, y, hollow, dim}] }   (P1 projects, filters.js)
 //
 // Labels are canvas-drawn text (fillText), never parsed HTML: note titles are
 // untrusted input and a canvas can't execute them.
@@ -17,6 +19,8 @@ const TILE_FPS = 10;                // tiles stay live, but cheap
 const PICK_PX = 14;                 // click tolerance in screen pixels
 const VIEW = 1.45;                  // half-height of the view in world units at zoom 1
 const LABEL_PX = 40;                // label sprite height on screen in CSS pixels (text is ~half)
+const MARKER_COLOR = '#9fd8e6';     // P1 project markers: brighter than anchor labels, not a layer colour
+const FOCUS_ZOOM = 2.5;
 
 function labelSprite(text, color) {
   const c = document.createElement('canvas');
@@ -60,6 +64,12 @@ export function createScene(canvas, { onSelect } = {}) {
 
   const dotGeo = new THREE.CircleGeometry(0.022, 20);
   const haloGeo = new THREE.RingGeometry(0.04, 0.05, 32);
+  // P1 markers: a filled disc when the project has live contacts, a ring when
+  // it has none ("P1 with no next step"). Shared geometry; materials per opacity.
+  const markerFillGeo = new THREE.CircleGeometry(0.045, 32);
+  const markerRingGeo = new THREE.RingGeometry(0.038, 0.05, 40);
+  const markerMat = { on: new THREE.MeshBasicMaterial({ color: MARKER_COLOR, transparent: true, opacity: 0.9 }),
+                      dim: new THREE.MeshBasicMaterial({ color: MARKER_COLOR, transparent: true, opacity: 0.2 }) };
   const materials = new Map();     // color -> material, shared across dots
   const matFor = (color) => {
     if (!materials.has(color)) materials.set(color, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
@@ -73,7 +83,7 @@ export function createScene(canvas, { onSelect } = {}) {
   selHalo.visible = false;
   scene.add(selHalo);
 
-  let points = [], dots = [], pulsing = [], labels = [];
+  let points = [], dots = [], pulsing = [], labels = [], markers = [];
   let targetZoom = 1, live = true, raf = 0, lastFrame = 0, disposed = false;
   const panTarget = new THREE.Vector2(0, 0);
 
@@ -81,6 +91,7 @@ export function createScene(canvas, { onSelect } = {}) {
     for (const obj of [...dynamic.children]) {
       dynamic.remove(obj);
       if (obj.isSprite) { obj.material.map.dispose(); obj.material.dispose(); }
+      // marker meshes share geometry and materials (disposed in dispose())
       else if (obj.isLine) { obj.geometry.dispose(); obj.material.dispose(); }
     }
   }
@@ -94,6 +105,19 @@ export function createScene(canvas, { onSelect } = {}) {
       const s = labelSprite(a.name, '#7fa7b5');
       s.position.set(a.x, a.y + 0.25, 1);
       s.userData.always = false;
+      dynamic.add(s); labels.push(s);
+    }
+    // P1 markers sit under the dots, are never pickable, and are always
+    // labelled (even in a tile): they exist so a P1 can't fall out of sight.
+    markers = [];
+    for (const mk of opts.markers || []) {
+      const m = new THREE.Mesh(mk.hollow ? markerRingGeo : markerFillGeo, mk.dim ? markerMat.dim : markerMat.on);
+      m.position.set(mk.x, mk.y, 0.2);
+      dynamic.add(m); markers.push(m);
+      const s = labelSprite(mk.label, MARKER_COLOR);
+      s.material.opacity = mk.dim ? 0.3 : 1;
+      s.position.set(mk.x + 0.05, mk.y - 0.06, 1);
+      s.userData.always = true;
       dynamic.add(s); labels.push(s);
     }
     const Holo = window.Holo;
@@ -210,6 +234,7 @@ export function createScene(canvas, { onSelect } = {}) {
     for (const m of dots) m.scale.setScalar(m.userData.size * grow);
     for (const m of pulsing) m.scale.setScalar(m.userData.size * grow * pulse);
     selHalo.scale.setScalar(grow);
+    for (const m of markers) m.scale.setScalar(grow);
     // Labels: a fixed pixel height at any zoom. In a tile only the selected
     // contact keeps its label, so a small view stays readable instead of a smear.
     const h = LABEL_PX * worldPerPx();
@@ -222,6 +247,9 @@ export function createScene(canvas, { onSelect } = {}) {
     update,
     setLive(v) { live = !!v; },
     resetView() { targetZoom = 1; panTarget.set(0, 0); },
+    // Ease the camera to a point (a focused project); the render loop's easing carries it.
+    focus(x, y, zoom = FOCUS_ZOOM) { setZoom(zoom); panTarget.set(x, y); },
+    stats() { return { dots: dots.length, markers: markers.length, labels: labels.length }; },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -233,6 +261,7 @@ export function createScene(canvas, { onSelect } = {}) {
       canvas.removeEventListener('pointercancel', onUp);
       clearDynamic();
       dotGeo.dispose(); haloGeo.dispose(); selHalo.material.dispose();
+      markerFillGeo.dispose(); markerRingGeo.dispose(); markerMat.on.dispose(); markerMat.dim.dispose();
       for (const m of materials.values()) m.dispose();
       for (const obj of scene.children) if (obj.isLine) { obj.geometry.dispose(); obj.material.dispose(); }
       renderer.dispose();
