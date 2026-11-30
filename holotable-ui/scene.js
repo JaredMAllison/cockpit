@@ -1,13 +1,13 @@
 // holotable-ui/scene.js — the three.js holotable: one canvas, one map view.
 // ES module, loaded through holotable.html's import map (three@0.170.0, pinned).
 //
-//   createScene(canvas, { onSelect(id) })
+//   createScene(canvas, { onSelect(id), onProjectClick(key) })
 //     -> { update(points, opts), setLive(bool), resetView(), focus(x, y, zoom), stats(), dispose() }
 //
 // points come from Holo.engagementLayout / Holo.battleLayout (model.js):
 //   [{ id, layer, x, y, r, label|null }]
 // opts: { rings: [radius...], selected: id|null, anchors: [{name, x, y}],
-//         markers: [{key, label, x, y, hollow, dim}] }   (P1 projects, filters.js)
+//         markers: [{key, label, x, y, hollow, dim}] }   (slotted projects: every P1 and every one the operator turned on; filters.js)
 //
 // Labels are canvas-drawn text (fillText), never parsed HTML: note titles are
 // untrusted input and a canvas can't execute them.
@@ -19,6 +19,11 @@ const TILE_FPS = 10;                // tiles stay live, but cheap
 const PICK_PX = 14;                 // click tolerance in screen pixels
 const VIEW = 1.45;                  // half-height of the view in world units at zoom 1
 const LABEL_PX = 40;                // label sprite height on screen in CSS pixels (text is ~half)
+const TEXT_PX = LABEL_PX / 2;       // the visible text's height inside a label sprite
+const SPRITE_W = 8;                 // a label sprite is 8 heights wide (512 x 64 canvas)
+const DOT_R = 0.022;                // dot radius in world units at size 1 (dotGeo)
+const MARKER_R = 0.05;              // project marker radius in world units
+const PRIORITY = { selected: 100, project: 50, hostile: 20, other: 0 };
 const MARKER_COLOR = '#9fd8e6';     // P1 project markers: brighter than anchor labels, not a layer colour
 const FOCUS_ZOOM = 2.5;
 
@@ -29,12 +34,14 @@ function labelSprite(text, color) {
   g.font = '30px "VT323", monospace';
   g.fillStyle = color;
   g.textBaseline = 'middle';
-  g.fillText(String(text).slice(0, 42), 4, 32);
+  const str = String(text).slice(0, 42);
+  g.fillText(str, 4, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const s = new THREE.Sprite(mat);
-  s.center.set(-0.04, 0.5);          // anchor at the left, just right of the dot
+  s.center.set(0, 0.5);              // anchor at the left middle; labels.js picks the spot
+  s.userData.textFrac = Math.min(g.measureText(str).width + 8, c.width) / c.width;
   // An orthographic camera ignores sizeAttenuation, so the render loop sizes
   // every label in screen pixels each frame (see sizeLabels).
   s.userData.label = true;
@@ -52,7 +59,7 @@ function ringLoop(radius, color, opacity) {
   return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
 }
 
-export function createScene(canvas, { onSelect } = {}) {
+export function createScene(canvas, { onSelect, onProjectClick } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x04131a, 1);
@@ -103,12 +110,12 @@ export function createScene(canvas, { onSelect } = {}) {
     for (const r of opts.rings || []) dynamic.add(ringLoop(r, 0x2f7f8f, 0.55));
     for (const a of opts.anchors || []) {
       const s = labelSprite(a.name, '#7fa7b5');
-      s.position.set(a.x, a.y + 0.25, 1);
-      s.userData.always = false;
+      tagLabel(s, { wx: a.x, wy: a.y, dotR: 0, keep: false, must: a.name === opts.focusKey, priority: PRIORITY.project, project: a.name });
       dynamic.add(s); labels.push(s);
     }
-    // P1 markers sit under the dots, are never pickable, and are always
-    // labelled (even in a tile): they exist so a P1 can't fall out of sight.
+    // Project markers sit under the dots. A P1's (and the focused project's)
+    // name always shows, even in a tile, so a P1 can't fall out of sight; other
+    // names show where there is room. A click on a name focuses the project.
     markers = [];
     for (const mk of opts.markers || []) {
       const m = new THREE.Mesh(mk.hollow ? markerRingGeo : markerFillGeo, mk.dim ? markerMat.dim : markerMat.on);
@@ -116,8 +123,8 @@ export function createScene(canvas, { onSelect } = {}) {
       dynamic.add(m); markers.push(m);
       const s = labelSprite(mk.label, MARKER_COLOR);
       s.material.opacity = mk.dim ? 0.3 : 1;
-      s.position.set(mk.x + 0.05, mk.y - 0.06, 1);
-      s.userData.always = true;
+      tagLabel(s, { wx: mk.x, wy: mk.y, dotR: MARKER_R, keep: mk.mustShow, must: mk.mustShow,
+                    priority: mk.mustShow ? PRIORITY.project + 10 : PRIORITY.project, project: mk.key });
       dynamic.add(s); labels.push(s);
     }
     const Holo = window.Holo;
@@ -133,14 +140,80 @@ export function createScene(canvas, { onSelect } = {}) {
       const isSel = opts.selected === p.id;
       if (p.label || isSel) {
         const s = labelSprite(p.label || p.id, st.color);
-        s.position.set(p.x, p.y, 1);
-        s.userData.always = isSel;   // the selected contact stays labelled even in a tile
+        // The selected contact stays labelled even in a tile, and always shows.
+        tagLabel(s, { wx: p.x, wy: p.y, dotR: DOT_R * st.size, keep: isSel, must: isSel,
+                      priority: isSel ? PRIORITY.selected : p.layer === 'hostile' ? PRIORITY.hostile : PRIORITY.other });
         dynamic.add(s); labels.push(s);
       }
     }
     const sel = points.find(p => p.id === opts.selected);
     selHalo.visible = !!sel;
     if (sel) selHalo.position.set(sel.x, sel.y, 0.6);
+    placeNow();
+  }
+
+  // A label's metadata for placement: its dot (world), the dot's radius
+  // (world, before zoom growth), whether a tile keeps it (keep), whether it
+  // must show even when crowded (must), its priority, and for project names
+  // the project key (so a click on the name can focus it).
+  function tagLabel(s, meta) {
+    Object.assign(s.userData, meta, { off: null });
+    s.position.set(meta.wx, meta.wy, 1);
+  }
+
+  // --- name placement (labels.js): screen pixels, re-run when the view settles ---
+  let placedAt = null;   // camera state the current placement was computed for
+  const grow = () => 1 / Math.pow(camera.zoom, 0.6);
+  function toPx(x, y) {
+    const wpp = worldPerPx();
+    return { x: (x - camera.position.x) / wpp + (canvas.clientWidth || 1) / 2,
+             y: (canvas.clientHeight || 1) / 2 - (y - camera.position.y) / wpp };
+  }
+  function placeNow() {
+    const wpp = worldPerPx(), g = grow();
+    const items = [], idx = new Map();
+    labels.forEach((s, i) => {
+      const u = s.userData;
+      if (!(live || u.keep)) { u.off = null; return; }
+      const p = toPx(u.wx, u.wy);
+      const id = String(i);
+      idx.set(id, s);
+      items.push({ id, x: p.x, y: p.y, w: u.textFrac * LABEL_PX * SPRITE_W, h: TEXT_PX,
+                   r: (u.dotR * g) / wpp, priority: u.priority, always: u.must });
+    });
+    const obstacles = [
+      ...dots.map(m => ({ ...toPx(m.position.x, m.position.y), r: (DOT_R * m.userData.size * g) / wpp })),
+      ...markers.map(m => ({ ...toPx(m.position.x, m.position.y), r: (MARKER_R * g) / wpp })),
+    ];
+    // Names stay on the map and off whatever is drawn over it (index, legend,
+    // title, forecast line, intel panel: elements marked data-map-occluder).
+    const cr = canvas.getBoundingClientRect();
+    const blocked = [...document.querySelectorAll('[data-map-occluder]')]
+      .map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0)
+      .map(r => ({ x0: r.left - cr.left, y0: r.top - cr.top, x1: r.right - cr.left, y1: r.bottom - cr.top }));
+    const bounds = { x0: 0, y0: 0, x1: canvas.clientWidth || 1, y1: canvas.clientHeight || 1 };
+    const placed = window.Holo.placeLabels(items, obstacles, { bounds, blocked });
+    for (const it of items) {
+      const s = idx.get(it.id), at = placed.get(it.id);
+      if (!at) { s.userData.off = null; continue; }
+      // Offset (px) from the dot to the sprite's left-middle anchor; the box is for name clicks.
+      s.userData.off = { dx: at.x - it.x, dy: at.y + it.h / 2 - it.y };
+      s.userData.w = it.w; s.userData.h = it.h;
+    }
+    placedAt = { zoom: camera.zoom, x: camera.position.x, y: camera.position.y,
+                 w: canvas.clientWidth, h: canvas.clientHeight, live };
+  }
+  function viewSettled() {
+    const wpp = worldPerPx();
+    return Math.abs(targetZoom - camera.zoom) < 1e-3 * camera.zoom &&
+           Math.hypot(panTarget.x - camera.position.x, panTarget.y - camera.position.y) < wpp * 0.5;
+  }
+  function viewChanged() {
+    if (!placedAt) return true;
+    const wpp = worldPerPx();
+    return Math.abs(placedAt.zoom - camera.zoom) > 1e-4 * camera.zoom || placedAt.live !== live ||
+           placedAt.w !== canvas.clientWidth || placedAt.h !== canvas.clientHeight ||
+           Math.hypot(placedAt.x - camera.position.x, placedAt.y - camera.position.y) > wpp * 0.5;
   }
 
   function resize() {
@@ -205,6 +278,11 @@ export function createScene(canvas, { onSelect } = {}) {
   // easy to hit at any zoom. O(n) per click, which is fine for hundreds.
   function pick(e) {
     const rect = canvas.getBoundingClientRect();
+    // A project's name is tested first (its placed box, in screen pixels):
+    // a click on the name focuses the project even inside a dot's pick radius.
+    const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    const key = window.Holo.nameAt(labels.filter(s => s.visible && s.userData.project).map(s => s.userData), px, py, toPx);
+    if (key && onProjectClick) { onProjectClick(key); return; }
     const ndc = new THREE.Vector3(((e.clientX - rect.left) / rect.width) * 2 - 1,
                                   -((e.clientY - rect.top) / rect.height) * 2 + 1, 0);
     const world = ndc.unproject(camera);
@@ -237,8 +315,14 @@ export function createScene(canvas, { onSelect } = {}) {
     for (const m of markers) m.scale.setScalar(grow);
     // Labels: a fixed pixel height at any zoom. In a tile only the selected
     // contact keeps its label, so a small view stays readable instead of a smear.
-    const h = LABEL_PX * worldPerPx();
-    for (const s of labels) { s.visible = live || s.userData.always; s.scale.set(h * 8, h, 1); }
+    if (viewSettled() && viewChanged()) placeNow();
+    const wpp = worldPerPx(), h = LABEL_PX * wpp;
+    for (const s of labels) {
+      const u = s.userData;
+      s.visible = !!u.off && (live || u.keep);
+      if (u.off) s.position.set(u.wx + u.off.dx * wpp, u.wy - u.off.dy * wpp, 1);
+      s.scale.set(h * SPRITE_W, h, 1);
+    }
     renderer.render(scene, camera);
   }
   raf = requestAnimationFrame(frame);

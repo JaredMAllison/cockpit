@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-11-29 — View sync (Claude in Spellbook sees the screen)
+
+- The holotable posts what is on screen (Reader note, selected node, focused project, hero) to `POST /api/holotable/view` on every change; ids only, validated (no `..`, no leading `/`, no control characters, 300 chars), body capped at 4 KB, kept in memory only.
+- `GET /api/holotable/view` returns it with `updated`. The vault skill `/marlin-look` reads it and then reads the note, so "this note" means the note on screen.
+- `COCKPIT_VIEW_PORT` starts a second, view-only listener (GET of the view, nothing else) for a loopback-only port that skips the password front.
+- Every POST now requires `Content-Type: application/json` and a same-host `Origin` when one is sent; Content-Length is parsed strictly; requests time out after 10 s.
+
+## 2026-11-29 — Search (phase 1, grep)
+
+- Top-bar search box. Case-insensitive literal text over each map contact's title, project and task body (frontmatter excluded); title hits first, then project, then body with the matching line; up to 20.
+- Pick a result (click, or ↑/↓ and Enter): the contact is selected on both maps, its intel opens, and the Battle plan eases to it.
+- Esc in the box or ✕ clears it and re-centres both maps; the selection stays. Esc elsewhere still deselects.
+- `GET /api/holotable/search?q=` (read-only) greps the task text the map was built from.
+
+## 2026-11-29 — Battle plan spacing
+
+- P1 projects keep fixed places on the outer ring; switching other projects on or off never moves them.
+- A project switched on gets its name marker (hollow when nothing live shows) instead of an empty slot; inner projects spread within a band so their rings don't pile up.
+- Dots are pushed apart so they don't overlap (both maps; on Engagement they slide around the ring only, since distance is days, so a ring with more dots than it can hold, e.g. many undated hostiles at the centre, still overlaps).
+- Names avoid names, dots, the map edges and the panels over the map. P1 names, the focused project and the selected contact always show; other names appear where there is room, and as you zoom in. A must-show name with no free spot is still drawn, so it can overlap.
+- Click a project's name on the battle plan to focus it and open its intel; click again to leave focus.
+
 ## 2026-11-29 — Cutover: the holotable is the cockpit
 
 - `/` serves the holotable (marlin-adr-080). The panel-switching screen is removed: `index.html`, `app.jsx`, the Zelda frame, `buttons/` (inbox field, theme toggle, terminal button) and every `panels/` file (Ink Blotter, AI chat, vault browser, TTF, State Map panel, Quickhacks).

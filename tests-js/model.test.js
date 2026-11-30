@@ -131,3 +131,67 @@ test('orbits: slotted projects on 0.9, hashed (live-only) projects on an inner 0
   const a = M.projectAnchor('garden');
   assert.ok(Math.abs(Math.hypot(a.x, a.y) - 0.5) < 1e-9);
 });
+
+// Dots never overlap (spacing design 2026-11-29).
+const gaps = (pts) => {
+  let min = Infinity;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++)
+    min = Math.min(min, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y));
+  return min;
+};
+
+test('separate parts every pair closer than minDist', () => {
+  const pts = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 0.01, y: 0 }, { id: 'c', x: 0, y: 0.01 }];
+  assert.ok(gaps(M.separate(pts, 0.06)) >= 0.06 - 1e-6);
+});
+
+test('separate parts exactly coincident points, the same way every time', () => {
+  const pts = [{ id: 'a', x: 0.5, y: 0.5 }, { id: 'b', x: 0.5, y: 0.5 }];
+  assert.deepEqual(M.separate(pts, 0.06), M.separate(pts, 0.06));
+  assert.ok(gaps(M.separate(pts, 0.06)) >= 0.06 - 1e-6);
+});
+
+test('separate leaves already-spaced points alone and does not mutate its input', () => {
+  const pts = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 1, y: 0 }];
+  assert.deepEqual(M.separate(pts, 0.06).map(p => [p.x, p.y]), [[0, 0], [1, 0]]);
+  const close = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 0.01, y: 0 }];
+  M.separate(close, 0.06);
+  assert.deepEqual(close[1], { id: 'b', x: 0.01, y: 0 });
+});
+
+test('separate with angleOnly keeps every radius (distance is days on Engagement)', () => {
+  const pts = [{ id: 'a', x: 0.5, y: 0 }, { id: 'b', x: 0.5, y: 0.005 }];
+  const out = M.separate(pts, 0.06, { angleOnly: true });
+  for (const p of out) {
+    const q = pts.find(x => x.id === p.id);
+    assert.ok(Math.abs(Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y)) < 1e-9);
+  }
+  assert.ok(gaps(out) >= 0.06 - 1e-6);
+});
+
+test('battleLayout leaves no two dots closer than MIN_DOT_GAP', () => {
+  const cs = Array.from({ length: 40 }, (_, i) => ({ id: `Tasks/t${i}`, layer: 'move', project: 'p', label: 't' }));
+  assert.ok(gaps(M.battleLayout(cs, {})) >= M.MIN_DOT_GAP - 1e-6);
+});
+
+test('separate with a radius band keeps every point inside it', () => {
+  const pts = Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, x: 0.5, y: 0.001 * i }));
+  const out = M.separate(pts, 0.12, { band: [0.3, 0.7] });
+  for (const p of out) { const r = Math.hypot(p.x, p.y); assert.ok(r >= 0.3 - 1e-9 && r <= 0.7 + 1e-9); }
+  assert.ok(gaps(out) >= 0.12 - 1e-6);
+});
+
+test('separate angleOnly parts two dots on one line out from the centre', () => {
+  // Same angle, different radius: a straight-out push has no sideways part.
+  const out = M.separate([{ id: 'a', x: 0.5, y: 0 }, { id: 'b', x: 0.53, y: 0 }], 0.06, { angleOnly: true });
+  assert.ok(gaps(out) >= 0.06 - 1e-6);
+  assert.deepEqual(out, M.separate([{ id: 'a', x: 0.5, y: 0 }, { id: 'b', x: 0.53, y: 0 }], 0.06, { angleOnly: true }));
+});
+
+test('separate stops early when a full ring cannot be spread further', () => {
+  // 30 dots on a ring that holds about 15: no layout fits, so it must give up
+  // once a pass stops helping instead of spending its whole budget.
+  const pts = Array.from({ length: 30 }, (_, i) => ({ id: `h${i}`, x: 0.15 * Math.cos(i * 0.01), y: 0.15 * Math.sin(i * 0.01) }));
+  const out = M.separate(pts, 0.06, { angleOnly: true, stats: true });
+  assert.ok(out.passes < M.SEPARATE_PASSES, `ran ${out.passes} passes`);
+});

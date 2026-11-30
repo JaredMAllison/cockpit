@@ -25,6 +25,8 @@ const MODES = [
 ];
 const TITLES = { spellbook: 'SPELLBOOK', engagement: 'ENGAGEMENT', battle: 'BATTLE PLAN', reader: 'READER' };
 
+const fetchSearch = (q) => fetch(`/api/holotable/search?q=${encodeURIComponent(q)}`)
+  .then(r => { if (!r.ok) throw new Error(`search ${r.status}`); return r.json(); });
 const fetchHolotable = () => fetch('/api/holotable').then(r => { if (!r.ok) throw new Error(`holotable ${r.status}`); return r.json(); });
 const fetchHealth    = () => fetch('/api/health').then(r => { if (!r.ok) throw new Error(`health ${r.status}`); return r.json(); });
 
@@ -43,33 +45,54 @@ function useHoloScene() {
 
 // One map window: a canvas driven by scene.js. `kind` picks the layout.
 // The map shows `view`, already filtered by filters.js: { contacts, markers }.
-function MapView({ kind, payload, view, live, selected, onSelect, focusTarget }) {
+function MapView({ kind, payload, view, live, selected, onSelect, onProjectClick, focusTarget, camera }) {
   const canvasRef = React.useRef(null);
   const sceneRef = React.useRef(null);
   const onSelectRef = React.useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onProjectRef = React.useRef(onProjectClick);
+  onProjectRef.current = onProjectClick;
   const HoloScene = useHoloScene();
 
   React.useEffect(() => {
     if (!HoloScene || !canvasRef.current) return;
-    const s = HoloScene.createScene(canvasRef.current, { onSelect: (id) => onSelectRef.current(id) });
+    const s = HoloScene.createScene(canvasRef.current, {
+      onSelect: (id) => onSelectRef.current(id),
+      onProjectClick: (key) => onProjectRef.current && onProjectRef.current(key),
+    });
     sceneRef.current = s;
     return () => { s.dispose(); sceneRef.current = null; };
   }, [HoloScene]);
 
   const ringDays = payload && payload.config ? payload.config.ring_days : 7;
+  const laidOut = React.useRef([]);   // the last layout, for the search's camera move
   React.useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
     if (kind === 'engagement') {
-      s.update(H.engagementLayout(view.contacts, ringDays), { rings: [H.ringRadius(ringDays)], selected });
+      laidOut.current = H.engagementLayout(view.contacts, ringDays);
+      s.update(laidOut.current, { rings: [H.ringRadius(ringDays)], selected });
     } else {
       // A P1 project is named by its marker, so its anchor label would double it.
       const marked = new Set(view.markers.map(m => m.key));
       const anchors = H.projectAnchors(view.contacts, view.anchors).filter(a => !marked.has(a.name));
-      s.update(H.battleLayout(view.contacts, view.anchors), { rings: [H.ORBIT], selected, anchors, markers: view.markers });
+      laidOut.current = H.battleLayout(view.contacts, view.anchors);
+      s.update(laidOut.current, { rings: [H.ORBIT], selected, anchors, markers: view.markers, focusKey: view.focusKey });
     }
   }, [view, selected, kind, ringDays, HoloScene]);
+
+  // Search: a picked result eases the Battle plan to its node; clearing the
+  // search re-centres both maps. Runs after the layout above, so a just-
+  // selected (previously hidden) node is already laid out.
+  React.useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || !camera) return;
+    if (camera.kind === 'reset') s.resetView();
+    else if (camera.kind === 'to' && kind === 'battle') {
+      const p = laidOut.current.find(q => q.id === camera.id);
+      if (p) s.focus(p.x, p.y);
+    }
+  }, [camera && camera.seq, HoloScene]);
 
   // Double-click focus on a project eases the camera there; leaving focus resets it.
   React.useEffect(() => {
@@ -87,7 +110,7 @@ function ForecastLine({ payload, error, hero }) {
   const text = H.forecastText(payload, error);
   const hot = (!payload && error) || payload && (payload.stale || payload.contacts.some(c => c.layer === 'hostile'));
   return (
-    <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: hero ? '8px 14px' : '3px 8px',
+    <div data-map-occluder style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: hero ? '8px 14px' : '3px 8px',
                   fontSize: hero ? 26 : 16, letterSpacing: 2, color: hot ? C.hostile : C.move,
                   background: 'linear-gradient(#04131aee, #04131a00)', pointerEvents: 'none', zIndex: 2 }}>
       {text}
@@ -99,7 +122,7 @@ function ForecastLine({ payload, error, hero }) {
 const LEGEND = [['hostile', C.hostile], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
 function Legend({ kind, focus, onToggle }) {
   return (
-    <div style={{ position: 'absolute', left: 12, bottom: 6, fontSize: 16, zIndex: 2 }}>
+    <div data-map-occluder style={{ position: 'absolute', left: 12, bottom: 6, fontSize: 16, zIndex: 2 }}>
       {LEGEND.map(([layer, color]) => {
         const on = H.layerVisible(kind, layer, focus);
         return (
@@ -133,7 +156,7 @@ function ProjectIndex({ rows, focus, note, onToggle, onFocus, onAll, onNone, onD
   React.useEffect(() => () => clearTimeout(clickTimer.current), []);
   const btn = { ...linkBtn, display: 'inline', fontSize: 16, color: C.dim, marginRight: 10 };
   return (
-    <div className="holo-scroll" style={{ position: 'absolute', left: 14, top: 38, width: 300, maxHeight: '62%', overflowY: 'auto',
+    <div data-map-occluder className="holo-scroll" style={{ position: 'absolute', left: 14, top: 38, width: 300, maxHeight: '62%', overflowY: 'auto',
                                           background: '#061820e6', border: `1px solid ${C.edge}`, padding: '6px 10px', zIndex: 3, fontSize: 17 }}>
       <div style={{ color: C.dim, fontSize: 15, display: 'flex', alignItems: 'baseline', gap: 2,
                     position: 'sticky', top: -6, background: '#061820', padding: '2px 0' }}>
@@ -251,7 +274,7 @@ function IntelPanel({ id, contact, onClose, onElaborate, onSelect, onScan }) {
   const lines = H.briefLines(intel.data);
   const layerColor = contact ? H.styleFor(contact.layer).color : C.text;
   return (
-    <div style={{ position: 'absolute', right: 14, bottom: 40, width: 380, maxHeight: '70%', overflowY: 'auto',
+    <div data-map-occluder style={{ position: 'absolute', right: 14, bottom: 40, width: 380, maxHeight: '70%', overflowY: 'auto',
                   background: '#061820f2', border: `1px solid ${layerColor}`, padding: 12, zIndex: 5, fontSize: 18 }}
          className="holo-scroll">
       <div style={{ display: 'flex', justifyContent: 'space-between', color: C.dim, fontSize: 15 }}>
@@ -280,14 +303,77 @@ function IntelPanel({ id, contact, onClose, onElaborate, onSelect, onScan }) {
   );
 }
 
-function TopBar({ payload, health, mode, onMode, adls, onAdlDone }) {
+// Top-bar search (phase 1, grep): type, pick a result, its node is selected
+// on both maps. Esc or ✕ clears and re-centres the maps; the selection stays.
+function SearchBox({ onPick, onClear }) {
+  const [q, setQ] = React.useState('');
+  const [results, setResults] = React.useState([]);
+  const [resultsFor, setResultsFor] = React.useState('');   // the query that produced `results`
+  const [cursor, setCursor] = React.useState(-1);
+  const [open, setOpen] = React.useState(false);
+  const seq = React.useRef(0);
+  React.useEffect(() => {
+    const query = q.trim();
+    const mine = ++seq.current;   // also retires any answer still on its way for an older query
+    if (!query) { setResults([]); setResultsFor(''); setCursor(-1); return; }
+    const t = setTimeout(() => {
+      // A late answer never reopens the list: opening is the box's own (typing, focus, arrows).
+      fetchSearch(query).then(d => { if (mine === seq.current) { setResults(d.results || []); setResultsFor(query); setCursor(-1); } })
+        .catch(() => { if (mine === seq.current) { setResults([]); setResultsFor(query); } });
+    }, 200);
+    return () => clearTimeout(t);
+  }, [q]);
+  const clear = () => { seq.current++; setQ(''); setResults([]); setResultsFor(''); setCursor(-1); setOpen(false); onClear(); };
+  const pick = (r) => { setOpen(false); onPick(r.id); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); clear(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); setOpen(true);
+      setCursor(c => H.moveCursor(c, results.length, e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Enter') {
+      const r = H.enterPick(results, resultsFor, q, cursor);
+      if (r) pick(r);
+    }
+  };
+  return (
+    <span style={{ position: 'relative', display: 'flex', alignItems: 'center', minWidth: 0, flexShrink: 1 }}>
+      <input value={q} placeholder="search" spellCheck={false}
+             onChange={e => { setQ(e.target.value); setOpen(true); }} onKeyDown={onKey}
+             onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+             style={{ fontFamily: FONT, fontSize: 16, width: 170, minWidth: 60, flexShrink: 1, background: C.panel, color: C.text,
+                      border: `1px solid ${C.edge}`, padding: '1px 6px', outline: 'none' }} />
+      {q && <button onClick={clear} title="clear search and re-centre the maps"
+                    style={{ ...linkBtn, display: 'inline', fontSize: 16, color: C.dim, marginLeft: 4 }}>✕</button>}
+      {open && q.trim() && (
+        <div style={{ position: 'absolute', top: 28, left: 0, width: 520, maxHeight: 420, overflowY: 'auto', zIndex: 20,
+                      background: C.panel, border: `1px solid ${C.edge}`, fontSize: 16 }}>
+          {resultsFor !== q.trim()
+            ? <div style={{ padding: '4px 8px', color: C.dim }}>searching…</div>
+            : results.length === 0 && <div style={{ padding: '4px 8px', color: C.dim }}>no matches</div>}
+          {results.map((r, i) => (
+            <div key={r.id} onMouseDown={(e) => { e.preventDefault(); pick(r); }} onMouseEnter={() => setCursor(i)}
+                 style={{ padding: '3px 8px', cursor: 'pointer', background: i === cursor ? C.edge : 'transparent' }}>
+              <div style={{ color: C.text }}>{r.label}{r.project ? <span style={{ color: C.dim }}> · {r.project}</span> : null}</div>
+              {r.line && <div style={{ color: C.dim, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.line}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function TopBar({ payload, health, mode, onMode, adls, onAdlDone, search }) {
   const services = health ? health.services : [];
   const fl = payload ? payload.flotsam : null;
   return (
-    <div style={{ height: 34, display: 'flex', alignItems: 'center', gap: 18, padding: '0 12px',
+    // Wraps on a narrow window rather than cutting off the service lights: a
+    // health light that silently falls off the edge is a quiet HUD failure.
+    <div style={{ minHeight: 34, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '0 12px',
                   borderBottom: `1px solid ${C.edge}`, fontSize: 18, color: C.dim }}>
       <span style={{ color: C.text, letterSpacing: 3 }}>HOLOTABLE</span>
       {window.COCKPIT_ENV === 'dev' && <span style={{ color: C.hostile, border: `1px solid ${C.hostile}`, padding: '0 6px' }}>DEV</span>}
+      {search}
       <span style={{ display: 'flex', gap: 4 }}>
         {MODES.map(m => (
           <button key={m.id} onClick={() => onMode(m.id)}
@@ -310,7 +396,7 @@ function TopBar({ payload, health, mode, onMode, adls, onAdlDone }) {
       <span title="derelicts: more than 14 days overdue; inbox: unprocessed lines">
         {fl ? `${fl.derelicts} derelicts · ${fl.inbox_lines === null ? '?' : fl.inbox_lines} inbox lines` : '…'}
       </span>
-      <span style={{ display: 'flex', gap: 8 }}>
+      <span style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
         {services.map(s => (
           <span key={s.name} title={`${s.name}: ${s.status} ${s.latency}`}
                 style={{ color: s.status === 'ok' ? C.dim : s.status === 'degraded' ? C.body : C.hostile }}>
@@ -342,7 +428,13 @@ function Holotable() {
   }, []);
   React.useEffect(() => { dispatch({ type: 'dataRefreshed' }); }, [data]);
   React.useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') dispatch({ type: 'deselect' }); };
+    // Esc deselects, except while typing in a field (the search box clears itself).
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+      dispatch({ type: 'deselect' });
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -376,6 +468,13 @@ function Holotable() {
     setFocus(f => ({ ...f, focus: null }));
   }, [lost]);
   const act = (fn) => { setLostNote(null); setFocus(fn); };
+  // A project's name clicked on the battle plan: focus it and open its intel
+  // (or, on the focused one, leave focus).
+  const projectClicked = (key) => {
+    const r = H.projectClick(focus, key);
+    act(() => r.focus);
+    select(r.selected);
+  };
   // Keyed on the numbers, not the object, so selecting a contact while
   // focused doesn't re-pan the camera.
   const fa = focus.focus === null || lost ? null : (battle.anchors[focus.focus] || H.projectAnchor(focus.focus));
@@ -389,6 +488,20 @@ function Holotable() {
   const mode = H.shownMode(marlinState && marlinState.mode, pollSeq.current, modeOverride);
   const onMode = (id) => { setModeOverride({ mode: id, seq: pollSeq.current }); postMarlinMode(encodeURIComponent(id)).catch(() => {}); };
   const select = (id) => dispatch(id ? { type: 'select', id } : { type: 'deselect' });
+  // Tell the cockpit what is on screen, so Claude in Spellbook can see it
+  // (/marlin-look). Ids only; the server keeps it in memory, never the vault.
+  React.useEffect(() => {
+    fetch('/api/holotable/view', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reader: win.readerNote || null, selected: win.selected || null,
+                             focus: focus.focus || null, hero: win.hero }),
+    }).catch(() => {});
+  }, [win.readerNote, win.selected, focus.focus, win.hero]);
+
+  // Search camera commands, numbered so the same command can repeat.
+  const [camera, setCamera] = React.useState(null);
+  const searchPick = (id) => { select(id); setCamera(c => ({ kind: 'to', id, seq: (c ? c.seq : 0) + 1 })); };
+  const searchClear = () => setCamera(c => ({ kind: 'reset', seq: (c ? c.seq : 0) + 1 }));
   const openReader = (id) => dispatch({ type: 'openReader', noteId: id });
   const followLink = (id) => dispatch({ type: 'followLink', noteId: id });
   const mapBack = win.selTrail.length > 0 && (
@@ -438,7 +551,8 @@ function Holotable() {
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: FONT }}>
-      <TopBar payload={payload} health={health} mode={mode} onMode={onMode} adls={adls} onAdlDone={onAdlDone} />
+      <TopBar payload={payload} health={health} mode={mode} onMode={onMode} adls={adls} onAdlDone={onAdlDone}
+              search={<SearchBox onPick={searchPick} onClear={searchClear} />} />
       <div style={{ position: 'relative', flex: 1, margin: 6 }}>
         {win.scan && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: SCAN_BAR - 4, display: 'flex', alignItems: 'center',
@@ -457,7 +571,7 @@ function Holotable() {
         {frame('engagement', (hero) => (
           <React.Fragment>
             <ForecastLine payload={payload} error={error} hero={hero} />
-            <MapView kind="engagement" payload={payload} view={engagement} live={hero} selected={win.selected} onSelect={select} />
+            <MapView kind="engagement" payload={payload} view={engagement} live={hero} selected={win.selected} onSelect={select} camera={camera} />
             {hero && mapBack}
             {payload && payload.contacts.length === 0 && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.dim, fontSize: 24, pointerEvents: 'none' }}>
@@ -469,9 +583,9 @@ function Holotable() {
         ))}
         {frame('battle', (hero) => (
           <React.Fragment>
-            {hero && <div style={{ position: 'absolute', top: 8, left: 14, fontSize: 22, color: C.dim, zIndex: 2, pointerEvents: 'none' }}>BATTLE PLAN · by project</div>}
+            {hero && <div data-map-occluder style={{ position: 'absolute', top: 8, left: 14, fontSize: 22, color: C.dim, zIndex: 2, pointerEvents: 'none' }}>BATTLE PLAN · by project</div>}
             <MapView kind="battle" payload={payload} view={battle} live={hero} selected={win.selected} onSelect={select}
-                     focusTarget={focusTarget} />
+                     onProjectClick={projectClicked} focusTarget={focusTarget} camera={camera} />
             {hero && mapBack}
             {hero && (
               <ProjectIndex rows={rows} focus={focus} note={lostNote}

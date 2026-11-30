@@ -39,6 +39,75 @@
   // the slotted ones; their clusters (0.31..0.69) never reach the outer ring.
   const HASH_ORBIT = 0.5;
 
+  // Dots never overlap: centres at least this far apart (world units), a bit
+  // more than the largest dot's diameter at zoom 1 (hostile: 0.022 * 1.6 * 2).
+  const MIN_DOT_GAP = 0.06;
+  const SEPARATE_PASSES = 200;
+
+  // Pairwise relaxation: any two points closer than minDist are pushed apart
+  // equally along the line between them, pass after pass, until none are too
+  // close (or the pass budget runs out). Exactly coincident points part along
+  // a direction hashed from both ids, so the result is the same every load.
+  // With angleOnly every point keeps its distance from the centre (on the
+  // Engagement map distance is days): the push is turned into a slide around
+  // the ring. With band: [lo, hi] every point stays between those radii.
+  // O(n^2) per pass; it runs only when the layout changes, and
+  // stops at the first pass with nothing to fix. Returns new objects.
+  function separate(points, minDist, opts = {}) {
+    const out = points.map(p => ({ ...p }));
+    const radius = out.map(p => Math.hypot(p.x, p.y));
+    const clampBand = (p) => {
+      if (!opts.band) return;
+      const r = Math.hypot(p.x, p.y), [lo, hi] = opts.band;
+      const k = r < 1e-12 ? 1 : Math.min(Math.max(r, lo), hi) / r;
+      p.x *= k; p.y *= k;
+    };
+    // Angle-only: slide a point around its own ring by an arc length.
+    const slide = (i, arc) => {
+      const r0 = radius[i];
+      if (r0 < 1e-12) return;
+      const p = out[i], t = Math.atan2(p.y, p.x) + arc / r0;
+      p.x = r0 * Math.cos(t); p.y = r0 * Math.sin(t);
+    };
+    let passes = 0, best = Infinity, stalled = 0;
+    for (; passes < SEPARATE_PASSES; passes++) {
+      let overlap = 0;
+      for (let i = 0; i < out.length; i++) {
+        for (let j = i + 1; j < out.length; j++) {
+          const a = out[i], b = out[j];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          const d = Math.hypot(dx, dy);
+          if (d >= minDist - 1e-9) continue;
+          overlap += minDist - d;
+          const push = ((minDist - d) / 2) * 1.05;
+          if (opts.angleOnly) {
+            // Slide apart around the ring: by which way b lies from a in
+            // angle, or a hashed way when they sit on one line out from the
+            // centre (a straight-out push has no sideways part).
+            let dt = Math.atan2(b.y, b.x) - Math.atan2(a.y, a.x);
+            dt = Math.atan2(Math.sin(dt), Math.cos(dt));
+            const way = Math.abs(dt) > 1e-12 ? Math.sign(dt) : (fnv1a(a.id + '|' + b.id) & 1 ? 1 : -1);
+            slide(i, -way * push); slide(j, way * push);
+            continue;
+          }
+          if (d < 1e-12) {
+            const t = seededAngle(a.id + '|' + b.id);
+            dx = Math.cos(t); dy = Math.sin(t);
+          } else { dx /= d; dy /= d; }
+          a.x -= dx * push; a.y -= dy * push; clampBand(a);
+          b.x += dx * push; b.y += dy * push; clampBand(b);
+        }
+      }
+      if (overlap === 0) break;
+      // A crowd that can't fit (a full ring) stops once passes stop helping:
+      // ten in a row without a 1% gain on the best so far.
+      if (overlap < best * 0.99) { best = overlap; stalled = 0; }
+      else if (++stalled >= 10) { passes++; break; }
+    }
+    if (opts.stats) out.passes = passes;
+    return out;
+  }
+
   function point(contact, r, angle) {
     return {
       id: contact.id,
@@ -77,7 +146,7 @@
       const d = Math.min(Math.max(t.days_out, lo), hi);
       out.push(point(c, INNER + ((d - lo) / (hi - lo)) * (OUTER - INNER), angle));
     }
-    return out;
+    return separate(out, MIN_DOT_GAP, { angleOnly: true });
   }
 
   // Where the sensor ring falls in engagement space, for the scene to draw.
@@ -112,7 +181,7 @@
       p.x = x; p.y = y;
       out.push(p);
     }
-    return out;
+    return separate(out, MIN_DOT_GAP);
   }
 
   // Projects' anchor points, for orbit labels on the battle plan.
@@ -158,7 +227,7 @@
     return polled || null;
   }
 
-  const api = { ORBIT, HASH_ORBIT, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
