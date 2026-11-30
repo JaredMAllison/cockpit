@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Holotable</title>
+  <!-- The one-screen cockpit (marlin-adr-080), served at /. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+  <!-- three.js pinned to an exact version: no build step (marlin-adr-027). -->
+  <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }</script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { width: 100%; height: 100%; overflow: hidden; background: #04131a; }
+    .holo-scroll::-webkit-scrollbar { width: 4px; }
+    .holo-scroll::-webkit-scrollbar-thumb { background: #1d4a55; }
+    .holo-scroll { scrollbar-color: #1d4a55 transparent; scrollbar-width: thin; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.7/babel.min.js" crossorigin="anonymous"></script>
+
+  <script src="hooks/usePoll.js"></script>
+  <script src="hooks/api.js"></script>
+
+  <!-- Pure holotable logic (unit-tested under node --test tests-js/) -->
+  <script src="holotable-ui/model.js"></script>
+  <script src="holotable-ui/windows.js"></script>
+  <script src="holotable-ui/intel.js"></script>
+  <script src="holotable-ui/filters.js"></script>
+  <script src="holotable-ui/adls.js"></script>
+  <script type="module" src="holotable-ui/scene.js"></script>
+
+  <script type="text/babel" src="holotable-ui/Holotable.jsx"></script>
+</body>
+</html>

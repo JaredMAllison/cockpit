@@ -18,7 +18,9 @@ from statemap.machine import SNAPSHOT_STALE_AFTER, machine_cells, snapshot_age
 from statemap.map_assemble import build_map
 from statemap.map_config import read_sections
 from statemap.map_sections import Context
-from urllib.parse import parse_qs
+from holotable.assemble import build_holotable
+from holotable.links import build_link_index, load_notes
+from urllib.parse import parse_qs, unquote
 
 mimetypes.add_type("text/javascript", ".jsx")
 
@@ -127,6 +129,100 @@ def _state_map_payload():
 
     _statemap_cache.update(at=now_mono, payload=payload)
     return payload
+
+
+# --- Holotable: one screen, mission state (spec 2026-11-28-holotable-design.md) ---
+HOLOTABLE_CACHE_TTL = 30  # seconds, as for /api/state-map
+_holotable_cache: dict = {}
+
+
+def _read_or_none(path: Path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def _holotable_payload() -> dict:
+    """Derived live from Marlin and the vault. Never raises: an unreachable
+    Marlin gives `stale: true` with the reason, never a blank map that would
+    read as "nothing needs you"."""
+    hit = _holotable_cache.get("payload")
+    if hit and time.time() - hit[0] < HOLOTABLE_CACHE_TTL:
+        return hit[1]
+
+    tasks_raw = _fetch_json(MARLIN_TASKS_URL)
+    projects_raw = _fetch_json(MARLIN_PROJECTS_URL)
+    unreachable = []
+    if tasks_raw is None:
+        unreachable.append("Marlin tasks unreachable")
+    if projects_raw is None:
+        unreachable.append("Marlin projects unreachable")
+
+    if tasks_raw is not None and not isinstance(tasks_raw, dict):
+        unreachable.append("Marlin tasks malformed")
+        tasks_raw = None
+    if projects_raw is not None and not isinstance(projects_raw, list):
+        unreachable.append("Marlin projects malformed")
+        projects_raw = None
+    tasks = [r for r in (tasks_raw or {}).get("tasks", []) if isinstance(r, dict)]
+    bodies = {}
+    for row in tasks:
+        ext = row.get("external_id") or f"Tasks/{row.get('slug', '')}.md"
+        target = (VAULT / ext).resolve()
+        key = ext[:-3] if ext.endswith(".md") else ext
+        bodies[key] = _read_or_none(target) if target.is_relative_to(VAULT) else None
+
+    payload = build_holotable(tasks, projects_raw or [], bodies,
+                              _read_or_none(VAULT / "Inbox.md"), date.today(), OPERATOR_NAME)
+    if unreachable:
+        payload["stale"] = True
+        payload["stale_reason"] = "; ".join(unreachable)
+    _holotable_cache["payload"] = (time.time(), payload)
+    return payload
+
+
+def _link_index() -> dict:
+    hit = _holotable_cache.get("links")
+    if hit and time.time() - hit[0] < HOLOTABLE_CACHE_TTL:
+        return hit[1]
+    index = build_link_index(load_notes(VAULT))
+    _holotable_cache["links"] = (time.time(), index)
+    return index
+
+
+def _holotable_intel(note_id: str) -> tuple:
+    """(status, body) for one note's intel: its link neighborhood, brief first."""
+    vault = VAULT.resolve()
+    note_id = unquote(note_id)  # browsers send spaces and em dashes percent-encoded
+    try:
+        target = (vault / f"{note_id}.md").resolve()
+    except (ValueError, OSError):  # e.g. a decoded %00
+        return 404, {"error": "no such note"}
+    if not target.is_relative_to(vault):
+        return 403, {"error": "outside the vault"}
+    try:
+        is_file = target.is_file()
+    except (ValueError, OSError):
+        is_file = False
+    if not is_file:
+        return 404, {"error": "no such note"}
+    note = target.relative_to(vault).with_suffix("").as_posix()
+    links = _link_index().get(note, {"out": [], "in": []})
+    contact = next((c for c in _holotable_payload()["contacts"] if c["id"] == note), None)
+    title = contact["label"] if contact else target.stem
+    return 200, {
+        "id": note,
+        "title": title,
+        "brief": {
+            "layer": contact["layer"] if contact else None,
+            "move": contact["move"] if contact else None,
+            "unknowns": contact["unknowns"] if contact else [],
+            "links": [l for l in links["out"] if not l.startswith("?")][:3],
+        },
+        "out": links["out"],
+        "in": links["in"],
+    }
 
 
 # --- Map: the State Map's content, spoken first (spec 2026-10-01-voice-map-design.md) ---
@@ -314,7 +410,7 @@ def _check_vault():
 
 class CockpitHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        rel = self.path.split("?")[0].lstrip("/") or "index.html"
+        rel = self.path.split("?")[0].lstrip("/") or "holotable.html"  # the front page (marlin-adr-080)
 
         if rel == "api/health":
             results = []
@@ -343,14 +439,29 @@ class CockpitHandler(BaseHTTPRequestHandler):
             self._respond(code, body, ctype)
             return
 
+        if rel == "api/holotable":
+            code, ctype, body = _json(_holotable_payload())
+            self._respond(code, body, ctype)
+            return
+
+        if rel.startswith("api/holotable/intel/"):
+            status, data = _holotable_intel(rel[len("api/holotable/intel/"):])
+            code, ctype, body = _json(data, status)
+            self._respond(code, body, ctype)
+            return
+
         if rel == "api/state-map":
             code, ctype, body = _json(_state_map_payload())
             self._respond(code, body, ctype)
             return
 
         if rel.startswith("api/vault/read/"):
-            note_path = rel[len("api/vault/read/"):]
-            target = (VAULT / note_path).resolve()
+            note_path = unquote(rel[len("api/vault/read/"):])  # ids carry spaces and em dashes
+            try:
+                target = (VAULT / note_path).resolve()
+            except (ValueError, OSError):  # e.g. a decoded %00
+                self._respond(404, b"Not found")
+                return
             if not target.is_relative_to(VAULT):
                 self._respond(403, b"Forbidden")
                 return
@@ -361,6 +472,11 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 self._respond(404, b"Not found")
             return
 
+        # Never serve a dot segment: the tree and the image hold .git (history, backup refs)
+        # and git-ignored ledgers. Same 404 as a missing file, so nothing is confirmed.
+        if any(part.startswith(".") for part in rel.split("/")):
+            self._respond(404, b"Not found")
+            return
         file_path = (STATIC / rel).resolve()
         if not file_path.is_relative_to(STATIC):
             self._respond(403, b"Forbidden")
@@ -370,7 +486,7 @@ class CockpitHandler(BaseHTTPRequestHandler):
             return
         mime = mimetypes.guess_type(str(file_path))[0] or "text/plain"
         body = file_path.read_bytes()
-        if rel == "index.html":
+        if rel == "holotable.html":
             inject = f'<script>window.COCKPIT_ENV="{COCKPIT_ENV}";</script>'.encode()
             body = body.replace(b"</head>", inject + b"</head>", 1)
         self._respond(200, body, mime)
