@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-29 — Cutover: the holotable is the cockpit
+
+- `/` serves the holotable (marlin-adr-080). The panel-switching screen is removed: `index.html`, `app.jsx`, the Zelda frame, `buttons/` (inbox field, theme toggle, terminal button) and every `panels/` file (Ink Blotter, AI chat, vault browser, TTF, State Map panel, Quickhacks).
+- Quickhacks comes along: today's ADLs sit in the top bar beside the mode switch; clicking one marks it done through Marlin's `/done`.
+- Spellbook stays on `localhost` (ttyd listens on loopback only); the port is validated.
+- The static route never serves a path with a dot segment (`.git`, git-ignored ledgers); `.git` was servable before.
+- `DEV` marker in the top bar when `COCKPIT_ENV=dev`.
+- Backend endpoints are unchanged. The USB package in `deploy/` still targets the removed screen.
+
 ## 2026-10-01 — Map (`/api/map`)
 
 - `GET /api/map?detail=brief|verbose`: the day as short spoken-ready text (due today with the overdue count, next up, a calendar slot, systems), for the wearable's `map` Quickhack and other renderings
@@ -45,7 +54,7 @@
 - TTF calendar week view (iframe)
 - Project dashboard panel
 
-## Unreleased: holotable screen v1 (dev only)
+## Holotable screen v1
 - `holotable.html`: one screen (marlin-adr-080). Hero plus three live tiles: Spellbook, Engagement, Battle plan, Reader. Windows are positioned, never remounted, so swapping keeps the Spellbook session. Only an operator click moves the hero.
 - Engagement map: distance from centre is time (overdue innermost, sensor ring, a no-date band for undated moves, derelicts in an outer band). Battle plan: contacts clustered by project. three.js 0.170.0, pinned, through an import map; continuous zoom, drag pan, click to select, pulsing hostiles.
 - Intel on select, brief first, with the measured `why`; ELABORATE opens the note in the Reader. Note text is rendered as text only, never markup.
@@ -58,7 +67,7 @@
 - Scan: a SCAN button on a task's intel copies `/marlin-scan` and opens Spellbook and the Reader side by side under a header that also shows the command; the Reader re-reads every 2 s while the scan is open. Ending scan view restores the earlier layout. A task carrying a `Scan open:` line counts as unscanned.
 - `index.html` and prod are unchanged.
 
-## Unreleased: holotable backend v1
+## Holotable backend v1
 - `GET /api/holotable`: contacts (hostile, move, blip, body, unplotted, each with its `why`), forecast and flotsam, derived live from Marlin and the vault. Stale-flagged when Marlin is unreachable.
 - `GET /api/holotable/intel/<note>`: a note's link neighborhood (out and in links), brief first. Path-guarded.
 - New `holotable/` package: route parser, wikilink index, contact classifier, forecast, assembly.

@@ -1,7 +1,7 @@
 // Hero/tile window state. Only the operator moves the hero (marlin-adr-005, marlin-adr-080).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { initialWindows, arrangement, windowsReducer: r } = require('../holotable-ui/windows.js');
+const { initialWindows, arrangement, spellbookUrl, windowsReducer: r } = require('../holotable-ui/windows.js');
 
 test('starts with Spellbook as hero and three live tiles', () => {
   assert.deepEqual(initialWindows(),
@@ -153,4 +153,16 @@ test('activating a map tile during a scan ends scan view, then promotes it', () 
 
 test('arrangement outside a scan is the hero and three tiles', () => {
   assert.deepEqual(arrangement(initialWindows()), { heroes: ['spellbook'], tiles: ['engagement', 'battle', 'reader'] });
+});
+
+test('spellbookUrl always points at this machine: ttyd listens on loopback only, unauthenticated', () => {
+  assert.equal(spellbookUrl(7682), 'http://localhost:7682');
+  assert.equal(spellbookUrl(7683), 'http://localhost:7683');
+});
+
+test('spellbookUrl refuses a non-port', () => {
+  assert.equal(spellbookUrl(null), null);
+  assert.equal(spellbookUrl(0), null);
+  assert.equal(spellbookUrl(70000), null);
+  assert.equal(spellbookUrl('7682/x'), null);
 });

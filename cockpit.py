@@ -410,7 +410,7 @@ def _check_vault():
 
 class CockpitHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        rel = self.path.split("?")[0].lstrip("/") or "index.html"
+        rel = self.path.split("?")[0].lstrip("/") or "holotable.html"  # the front page (marlin-adr-080)
 
         if rel == "api/health":
             results = []
@@ -472,6 +472,11 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 self._respond(404, b"Not found")
             return
 
+        # Never serve a dot segment: the tree and the image hold .git (history, backup refs)
+        # and git-ignored ledgers. Same 404 as a missing file, so nothing is confirmed.
+        if any(part.startswith(".") for part in rel.split("/")):
+            self._respond(404, b"Not found")
+            return
         file_path = (STATIC / rel).resolve()
         if not file_path.is_relative_to(STATIC):
             self._respond(403, b"Forbidden")
@@ -481,7 +486,7 @@ class CockpitHandler(BaseHTTPRequestHandler):
             return
         mime = mimetypes.guess_type(str(file_path))[0] or "text/plain"
         body = file_path.read_bytes()
-        if rel == "index.html":
+        if rel == "holotable.html":
             inject = f'<script>window.COCKPIT_ENV="{COCKPIT_ENV}";</script>'.encode()
             body = body.replace(b"</head>", inject + b"</head>", 1)
         self._respond(200, body, mime)

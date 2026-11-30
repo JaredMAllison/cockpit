@@ -280,13 +280,14 @@ function IntelPanel({ id, contact, onClose, onElaborate, onSelect, onScan }) {
   );
 }
 
-function TopBar({ payload, health, mode, onMode }) {
+function TopBar({ payload, health, mode, onMode, adls, onAdlDone }) {
   const services = health ? health.services : [];
   const fl = payload ? payload.flotsam : null;
   return (
     <div style={{ height: 34, display: 'flex', alignItems: 'center', gap: 18, padding: '0 12px',
                   borderBottom: `1px solid ${C.edge}`, fontSize: 18, color: C.dim }}>
       <span style={{ color: C.text, letterSpacing: 3 }}>HOLOTABLE</span>
+      {window.COCKPIT_ENV === 'dev' && <span style={{ color: C.hostile, border: `1px solid ${C.hostile}`, padding: '0 6px' }}>DEV</span>}
       <span style={{ display: 'flex', gap: 4 }}>
         {MODES.map(m => (
           <button key={m.id} onClick={() => onMode(m.id)}
@@ -295,6 +296,16 @@ function TopBar({ payload, health, mode, onMode }) {
                            border: `1px solid ${mode === m.id ? C.move : C.edge}` }}>{m.label}</button>
         ))}
       </span>
+      {adls.length > 0 && (
+        <span style={{ display: 'flex', gap: 4, alignItems: 'center' }} title="ADLs due: click one when done">
+          <span style={{ color: C.body }}>ADL</span>
+          {adls.map(t => (
+            <button key={t} onClick={() => onAdlDone(t)}
+                    style={{ fontFamily: FONT, fontSize: 16, padding: '1px 8px', cursor: 'pointer',
+                             background: 'transparent', color: C.body, border: `1px solid ${C.edge}` }}>{t}</button>
+          ))}
+        </span>
+      )}
       <span style={{ flex: 1 }} />
       <span title="derelicts: more than 14 days overdue; inbox: unprocessed lines">
         {fl ? `${fl.derelicts} derelicts · ${fl.inbox_lines === null ? '?' : fl.inbox_lines} inbox lines` : '…'}
@@ -316,8 +327,15 @@ function Holotable() {
   const { data, error } = usePoll(fetchHolotable, 30000);
   const { data: health } = usePoll(fetchHealth, 30000);
   const { data: marlinState } = usePoll(fetchState, 30000);
+  const { data: adlData } = usePoll(fetchAdls, 30000);
+  // ADLs marked done since the last poll: hidden at once, forgotten when Marlin answers again.
+  const [adlDone, setAdlDone] = React.useState([]);
+  React.useEffect(() => { setAdlDone([]); }, [adlData]);
+  const adls = adlDone.reduce(H.withoutAdl, H.adlTitles(adlData));
+  const onAdlDone = (title) => { markAdlDone(title); setAdlDone(d => [...d, title]); };
   const [modeOverride, setModeOverride] = React.useState(null);
   const [ttydPort, setTtydPort] = React.useState(null);
+  const spellbookSrc = H.spellbookUrl(ttydPort);
 
   React.useEffect(() => {
     fetch('/api/operator').then(r => r.ok ? r.json() : null).then(d => d && setTtydPort(d.ttyd_port)).catch(() => {});
@@ -420,7 +438,7 @@ function Holotable() {
 
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: FONT }}>
-      <TopBar payload={payload} health={health} mode={mode} onMode={onMode} />
+      <TopBar payload={payload} health={health} mode={mode} onMode={onMode} adls={adls} onAdlDone={onAdlDone} />
       <div style={{ position: 'relative', flex: 1, margin: 6 }}>
         {win.scan && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: SCAN_BAR - 4, display: 'flex', alignItems: 'center',
@@ -433,8 +451,8 @@ function Holotable() {
             <button onClick={() => dispatch({ type: 'endScan' })} style={{ ...linkBtn, display: 'inline', fontSize: 18, color: C.dim }}>✕ end scan view</button>
           </div>
         )}
-        {frame('spellbook', () => ttydPort
-          ? <iframe src={`http://localhost:${ttydPort}`} title="Spellbook" style={{ width: '100%', height: '100%', border: 'none', background: '#000' }} />
+        {frame('spellbook', () => spellbookSrc
+          ? <iframe src={spellbookSrc} title="Spellbook" style={{ width: '100%', height: '100%', border: 'none', background: '#000' }} />
           : <div style={{ padding: 20, color: C.dim }}>Resolving operator…</div>)}
         {frame('engagement', (hero) => (
           <React.Fragment>

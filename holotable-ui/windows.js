@@ -77,7 +77,15 @@
     }
   }
 
-  const api = { WINDOWS, HISTORY_MAX, initialWindows, windowsReducer, arrangement };
+  // Spellbook (ttyd) is an unauthenticated shell, so it listens on loopback only: the cockpit
+  // reaches it from this machine's browser and nowhere else. LAN Spellbook needs ttyd behind
+  // the authenticated front first (seeded with the deck move).
+  function spellbookUrl(port) {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+    return `http://localhost:${port}`;
+  }
+
+  const api = { WINDOWS, HISTORY_MAX, initialWindows, windowsReducer, arrangement, spellbookUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
