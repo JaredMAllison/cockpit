@@ -195,3 +195,47 @@ test('separate stops early when a full ring cannot be spread further', () => {
   const out = M.separate(pts, 0.06, { angleOnly: true, stats: true });
   assert.ok(out.passes < M.SEPARATE_PASSES, `ran ${out.passes} passes`);
 });
+
+const tp = (targets, contacts) => ({ forecast: { targets }, contacts });
+
+test('targetRows: keeps backend order and marks each status', () => {
+  const rows = M.targetRows(tp(
+    [{ id: 'a', status: 'off' }, { id: 'b', status: 'uncertain' }, { id: 'c', status: 'on' }],
+    [c('a', 'hostile', -10), c('b', 'blip', 3, { date: '2026-12-03' }), c('c', 'move', 5, { date: '2026-12-05', move: 'Do it' })]));
+  assert.deepEqual(rows.map(r => [r.id, r.mark]), [['a', '✗'], ['b', '?'], ['c', '✓']]);
+  assert.equal(rows[2].move, 'Do it');
+});
+
+test('targetRows: when wording', () => {
+  const when = (d, date) => M.targetRows(tp([{ id: 'x', status: 'on' }], [c('x', 'move', d, { date })]))[0].when;
+  assert.equal(when(-10, '2026-11-20'), '10d over');
+  assert.equal(when(0, '2026-11-30'), 'today');
+  assert.equal(when(1, '2026-12-01'), 'tomorrow');
+  assert.equal(when(3, '2026-12-03'), 'Thu');
+  assert.equal(when(7, '2026-12-07'), 'in 7d');
+});
+
+test('targetRows: reasons in plain words, unknown measures kept, next_move excluded', () => {
+  const why = [{ measure: 'overdue_days', value: 10 }, { measure: 'hold_silent_days', value: 18 },
+               { measure: 'steps_left', value: 3 }, { measure: 'days_left', value: 0 },
+               { measure: 'mystery', value: 'x' }, { measure: 'next_move', value: 'Call' }];
+  const r = M.targetRows(tp([{ id: 'a', status: 'off' }], [c('a', 'hostile', -10, { why })]))[0];
+  // overdue_days is left out: the when column already says "10d over".
+  assert.equal(r.reason, 'silent hold 18d · 3 steps, 0 days · mystery x');
+  const u = M.targetRows(tp([{ id: 'b', status: 'uncertain' }], [c('b', 'blip', 3, { why: [{ measure: 'unscanned', value: true }] })]))[0];
+  assert.equal(u.reason, 'not broken down');
+});
+
+test('targetRows: no targets key, missing payload, or unknown id gives no row and no throw', () => {
+  assert.deepEqual(M.targetRows(null), []);
+  assert.deepEqual(M.targetRows({ forecast: { in_range: 0 }, contacts: [] }), []);
+  assert.deepEqual(M.targetRows(tp([{ id: 'ghost', status: 'off' }], [])), []);
+});
+
+test('targetRows: missing or bad since dates read as plain words', () => {
+  const reason = (why) => M.targetRows(tp([{ id: 'a', status: 'off' }], [c('a', 'hostile', -1, { why })]))[0].reason;
+  assert.equal(reason([{ measure: 'no_since', value: 'waiting' }]), 'waiting, no since date');
+  assert.equal(reason([{ measure: 'no_since', value: 'Wait for the reply' }]), 'hold, no since date');
+  assert.equal(reason([{ measure: 'invalid_since', value: '2026-13-40' }]), 'bad since date');
+  assert.equal(reason([{ measure: 'invalid_waiting_since', value: 'soon' }]), 'bad since date');
+});
