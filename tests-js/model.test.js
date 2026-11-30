@@ -195,3 +195,9 @@ test('separate stops early when a full ring cannot be spread further', () => {
   const out = M.separate(pts, 0.06, { angleOnly: true, stats: true });
   assert.ok(out.passes < M.SEPARATE_PASSES, `ran ${out.passes} passes`);
 });
+
+test('a lit contact (a search hit) is labelled whatever its layer', () => {
+  const p = M.battleLayout([{ id: 'Tasks/u', layer: 'unplotted', project: 'p', label: 'Undated', lit: true }], {});
+  assert.equal(p[0].label, 'Undated');
+  assert.equal(p[0].lit, true);
+});

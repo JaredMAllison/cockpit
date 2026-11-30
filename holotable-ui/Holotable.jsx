@@ -305,7 +305,7 @@ function IntelPanel({ id, contact, onClose, onElaborate, onSelect, onScan }) {
 
 // Top-bar search (phase 1, grep): type, pick a result, its node is selected
 // on both maps. Esc or ✕ clears and re-centres the maps; the selection stays.
-function SearchBox({ onPick, onClear }) {
+function SearchBox({ onPick, onClear, onResults }) {
   const [q, setQ] = React.useState('');
   const [results, setResults] = React.useState([]);
   const [resultsFor, setResultsFor] = React.useState('');   // the query that produced `results`
@@ -323,6 +323,9 @@ function SearchBox({ onPick, onClear }) {
     }, 200);
     return () => clearTimeout(t);
   }, [q]);
+  // Results that belong to the query in the box stay lit on the maps.
+  React.useEffect(() => { onResults(resultsFor && resultsFor === q.trim() ? results.map(r => r.id) : []); },
+                  [results, resultsFor, q]);
   const clear = () => { seq.current++; setQ(''); setResults([]); setResultsFor(''); setCursor(-1); setOpen(false); onClear(); };
   const pick = (r) => { setOpen(false); onPick(r.id); };
   const onKey = (e) => {
@@ -454,9 +457,13 @@ function Holotable() {
   // Memoised, so every hook below can list it honestly as a dependency.
   const contacts = React.useMemo(() => (payload ? payload.contacts : []), [payload]);
   const rows = React.useMemo(() => H.projectRows(payload && payload.projects, contacts), [payload, contacts]);
-  const battle = React.useMemo(() => H.battleView(contacts, rows, focus, win.selected), [contacts, rows, focus, win.selected]);
-  const engagement = React.useMemo(() => ({ contacts: H.engagementView(contacts, focus, win.selected), markers: [] }),
-                                    [contacts, focus, win.selected]);
+  // The active search's results: kept on both maps until the search is cleared.
+  const [litIds, setLitIds] = React.useState([]);
+  const litKey = litIds.join('\n');
+  const lit = React.useMemo(() => new Set(litIds), [litKey]);
+  const battle = React.useMemo(() => H.battleView(contacts, rows, focus, win.selected, lit), [contacts, rows, focus, win.selected, lit]);
+  const engagement = React.useMemo(() => ({ contacts: H.engagementView(contacts, focus, win.selected, lit), markers: [] }),
+                                    [contacts, focus, win.selected, lit]);
   // A focused project that leaves the data (completed, renamed): end the
   // focus and say why, rather than pan to empty space. The note stays until
   // the operator next uses the index or a legend.
@@ -552,7 +559,7 @@ function Holotable() {
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: FONT }}>
       <TopBar payload={payload} health={health} mode={mode} onMode={onMode} adls={adls} onAdlDone={onAdlDone}
-              search={<SearchBox onPick={searchPick} onClear={searchClear} />} />
+              search={<SearchBox onPick={searchPick} onClear={searchClear} onResults={setLitIds} />} />
       <div style={{ position: 'relative', flex: 1, margin: 6 }}>
         {win.scan && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: SCAN_BAR - 4, display: 'flex', alignItems: 'center',

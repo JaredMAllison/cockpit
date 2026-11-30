@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 — Search hits stay lit
+
+- While a search is active, its results stay on both maps with a faint amber ring and their names (room permitting), whatever the project and layer toggles say; clicking elsewhere no longer makes a picked hit vanish. Clearing the search removes them. Undated hits get a place in Engagement's no-date band.
+
 ## 2026-11-29 — View sync (Claude in Spellbook sees the screen)
 
 - The holotable posts what is on screen (Reader note, selected node, focused project, hero) to `POST /api/holotable/view` on every change; ids only, validated (no `..`, no leading `/`, no control characters, 300 chars), body capped at 4 KB, kept in memory only.

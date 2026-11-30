@@ -23,7 +23,7 @@ const TEXT_PX = LABEL_PX / 2;       // the visible text's height inside a label 
 const SPRITE_W = 8;                 // a label sprite is 8 heights wide (512 x 64 canvas)
 const DOT_R = 0.022;                // dot radius in world units at size 1 (dotGeo)
 const MARKER_R = 0.05;              // project marker radius in world units
-const PRIORITY = { selected: 100, project: 50, hostile: 20, other: 0 };
+const PRIORITY = { selected: 100, project: 50, lit: 30, hostile: 20, other: 0 };
 const MARKER_COLOR = '#9fd8e6';     // P1 project markers: brighter than anchor labels, not a layer colour
 const FOCUS_ZOOM = 2.5;
 
@@ -71,6 +71,7 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
 
   const dotGeo = new THREE.CircleGeometry(0.022, 20);
   const haloGeo = new THREE.RingGeometry(0.04, 0.05, 32);
+  const litMat = new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.45 });
   // P1 markers: a filled disc when the project has live contacts, a ring when
   // it has none ("P1 with no next step"). Shared geometry; materials per opacity.
   const markerFillGeo = new THREE.CircleGeometry(0.045, 32);
@@ -137,12 +138,18 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
       dynamic.add(m);
       dots.push(m);
       if (st.pulse) pulsing.push(m);
+      if (p.lit) {   // a search hit: a faint ring that stays until the search is cleared
+        const ring = new THREE.Mesh(haloGeo, litMat);
+        ring.position.set(p.x, p.y, 0.55);
+        ring.userData = { size: 1 };
+        dynamic.add(ring); dots.push(ring);
+      }
       const isSel = opts.selected === p.id;
       if (p.label || isSel) {
         const s = labelSprite(p.label || p.id, st.color);
         // The selected contact stays labelled even in a tile, and always shows.
         tagLabel(s, { wx: p.x, wy: p.y, dotR: DOT_R * st.size, keep: isSel, must: isSel,
-                      priority: isSel ? PRIORITY.selected : p.layer === 'hostile' ? PRIORITY.hostile : PRIORITY.other });
+                      priority: isSel ? PRIORITY.selected : p.lit ? PRIORITY.lit : p.layer === 'hostile' ? PRIORITY.hostile : PRIORITY.other });
         dynamic.add(s); labels.push(s);
       }
     }
@@ -344,7 +351,7 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onUp);
       clearDynamic();
-      dotGeo.dispose(); haloGeo.dispose(); selHalo.material.dispose();
+      dotGeo.dispose(); haloGeo.dispose(); selHalo.material.dispose(); litMat.dispose();
       markerFillGeo.dispose(); markerRingGeo.dispose(); markerMat.on.dispose(); markerMat.dim.dispose();
       for (const m of materials.values()) m.dispose();
       for (const obj of scene.children) if (obj.isLine) { obj.geometry.dispose(); obj.material.dispose(); }

@@ -115,7 +115,8 @@
       x: r * Math.cos(angle),
       y: r * Math.sin(angle),
       r,
-      label: LABELLED.has(contact.layer) && !contact.unlabelled ? (contact.label || contact.id) : null,
+      label: contact.lit || (LABELLED.has(contact.layer) && !contact.unlabelled) ? (contact.label || contact.id) : null,
+      ...(contact.lit ? { lit: true } : {}),
     };
   }
 
@@ -135,10 +136,10 @@
         // step) has no distance to plot, so it waits in a no-date band just past
         // the dated map, inside the derelicts. Other undated contacts are off.
         if (c.layer === 'hostile') out.push(point(c, INNER, angle));
-        else if (c.layer === 'move') {
+        else if (c.layer === 'move' || c.lit) {   // a search hit always has a place
           // Unlabelled, like the derelicts: a full ring of titles at one radius
           // smears into the live labels. Selecting a dot still labels it.
-          const p = point(c, NODATE, angle); p.label = null; out.push(p);
+          const p = point(c, NODATE, angle); if (!c.lit) p.label = null; out.push(p);
         }
         continue;
       }
