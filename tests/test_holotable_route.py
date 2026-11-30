@@ -14,7 +14,7 @@ import cockpit
 def _vault(tmp_path):
     (tmp_path / "Tasks").mkdir()
     (tmp_path / "Projects").mkdir()
-    (tmp_path / "Tasks" / "a.md").write_text("---\ntitle: A\n---\n- [ ] first [[b]]\n")
+    (tmp_path / "Tasks" / "a.md").write_text("---\ntitle: A\n---\n- [ ] first [[b]]\nnotes: a+b & c\n")
     (tmp_path / "Projects" / "b.md").write_text("Project B\n")
     (tmp_path / "Inbox.md").write_text("one\n\ntwo\n")
     (tmp_path / "Tasks" / "a b — c.md").write_text("[[a]]")

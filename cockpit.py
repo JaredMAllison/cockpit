@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import sys
+import threading
 import time
 import urllib.request
 import urllib.error
@@ -20,6 +21,8 @@ from statemap.map_config import read_sections
 from statemap.map_sections import Context
 from holotable.assemble import build_holotable
 from holotable.links import build_link_index, load_notes
+from holotable.search import search as holotable_search
+from holotable.view import clean_view
 from urllib.parse import parse_qs, unquote
 
 mimetypes.add_type("text/javascript", ".jsx")
@@ -179,7 +182,25 @@ def _holotable_payload() -> dict:
         payload["stale"] = True
         payload["stale_reason"] = "; ".join(unreachable)
     _holotable_cache["payload"] = (time.time(), payload)
+    _holotable_cache["bodies"] = bodies   # search greps the same text the payload was built from
     return payload
+
+
+# What the holotable shows right now (view sync design 2026-11-29): posted by
+# the browser, read by Claude in Spellbook. Memory only; never the vault.
+_view_state: dict = {}
+VIEW_MAX_BYTES = 4096
+
+
+def _holotable_view() -> dict:
+    return {"reader": None, "selected": None, "focus": None, "hero": None, "updated": None, **_view_state}
+
+
+def _holotable_search(query: str) -> dict:
+    """Grep the map's contacts (title, project, body). Read-only."""
+    payload = _holotable_payload()
+    bodies = _holotable_cache.get("bodies") or {}
+    return {"query": query, "results": holotable_search(payload.get("contacts", []), bodies, query)}
 
 
 def _link_index() -> dict:
@@ -409,6 +430,10 @@ def _check_vault():
 
 
 class CockpitHandler(BaseHTTPRequestHandler):
+    # One request at a time (HTTPServer): a client that stalls mid-body must
+    # not freeze the cockpit for everyone.
+    timeout = 10
+
     def do_GET(self):
         rel = self.path.split("?")[0].lstrip("/") or "holotable.html"  # the front page (marlin-adr-080)
 
@@ -444,6 +469,15 @@ class CockpitHandler(BaseHTTPRequestHandler):
             self._respond(code, body, ctype)
             return
 
+        if rel == "api/holotable/view":
+            code, ctype, body = _json(_holotable_view())
+            self._respond(code, body, ctype)
+            return
+        if rel == "api/holotable/search":
+            qs = parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            code, ctype, body = _json(_holotable_search((qs.get("q") or [""])[0]))
+            self._respond(code, body, ctype)
+            return
         if rel.startswith("api/holotable/intel/"):
             status, data = _holotable_intel(rel[len("api/holotable/intel/"):])
             code, ctype, body = _json(data, status)
@@ -494,17 +528,50 @@ class CockpitHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         _check_vault()
         path = self.path.split("?")[0].rstrip("/")
-        length = int(self.headers.get("Content-Length", 0))
+        # Every POST is a JSON API call from the cockpit's own page. Requiring
+        # the JSON content type makes a browser ask first (CORS preflight),
+        # which this server never grants, so another site can't post here.
+        # A present Origin must be this cockpit's own host.
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._respond(415, b"JSON only")
+            return
+        # Host names only: nginx forwards Host without the port ($host).
+        origin = self.headers.get("Origin")
+        same_host = lambda hp: hp.rsplit(":", 1)[0] if hp.count(":") == 1 else hp
+        if origin and same_host(origin.split("://", 1)[-1]) != same_host(self.headers.get("Host") or ""):
+            self._respond(403, b"Cross-origin post refused")
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0:
+            self._respond(400, b"Bad Content-Length")
+            return
+        if path == "/api/holotable/view" and length > VIEW_MAX_BYTES:
+            self._respond(413, b"Too large")
+            return
         raw = self.rfile.read(length) if length else b"{}"
 
         try:
             data = json.loads(raw) if raw else {}
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):   # bad JSON, bad UTF-8, absurd nesting
             code, ctype, body = _json({"error": "invalid JSON"}, 400)
             self._respond(code, body, ctype)
             return
 
-        if path == "/api/vault/write":
+        if path == "/api/holotable/view":
+            view = clean_view(data)
+            if view is None:
+                code, ctype, body = _json({"error": "bad view"}, 400)
+            else:
+                _view_state.clear()
+                _view_state.update(view, updated=datetime.now().isoformat(timespec="seconds"))
+                code, ctype, body = _json({"ok": True})
+            self._respond(code, body, ctype)
+
+        elif path == "/api/vault/write":
             rel = data.get("path", "")
             content = data.get("content", "")
             target = (VAULT / rel).resolve()
@@ -554,8 +621,40 @@ class CockpitHandler(BaseHTTPRequestHandler):
         pass
 
 
+class ViewOnlyHandler(BaseHTTPRequestHandler):
+    """The view, and nothing else: what Claude in Spellbook reads on the
+    loopback port that skips the password front (view sync design). Every
+    other path is 404 and every write is 405, so this port can never reach
+    the vault or the rest of the API."""
+    timeout = 10
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/api/holotable/view":
+            body = json.dumps(_holotable_view()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_error(404)
+
+    def _refuse(self):
+        self.send_error(405)
+
+    do_POST = do_PUT = do_DELETE = do_PATCH = _refuse
+
+    def log_message(self, *args):
+        pass
+
+
 def main():
     _check_vault()
+    view_port = os.environ.get("COCKPIT_VIEW_PORT")
+    if view_port:
+        view_server = HTTPServer(("0.0.0.0", int(view_port)), ViewOnlyHandler)
+        threading.Thread(target=view_server.serve_forever, daemon=True).start()
+        print(f"View-only listener on :{view_port} (GET /api/holotable/view)")
     server = HTTPServer(("0.0.0.0", PORT), CockpitHandler)
     print(f"Cockpit on http://0.0.0.0:{PORT}  operator={OPERATOR_NAME}")
     print(f"Vault: {VAULT}")

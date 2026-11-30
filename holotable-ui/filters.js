@@ -19,6 +19,8 @@
   const LIVE = new Set(LIVE_LAYERS);
   const BATTLE_OFF = new Set(['unplotted', 'derelict']);   // the Battle plan's quiet default
   const NO_PROJECT = '';
+  const PROJECT_GAP = 0.12;          // inner projects: room for a name above or below
+  const INNER_BAND = [0.3, 0.7];     // inner projects stay inside the P1 ring (0.9)
 
   function emptyFocus() {
     return { projects: {}, layers: { battle: {}, engagement: {} }, focus: null };
@@ -91,17 +93,18 @@
     return !(kind === 'battle' && BATTLE_OFF.has(layer));
   }
 
-  // Where the slotted projects sit: evenly spaced around the outer orbit, in
-  // a fixed order (by each name's hash), so clusters never pile onto one
-  // angle. Slots go only to what does not depend on polled data: every P1,
-  // and every project the operator explicitly turned on. So a refresh never
-  // respaces anything, focusing moves nothing, and only an operator toggle
-  // (or a vault priority change) can. Projects shown only for live signal
-  // take their fixed hashed spot on the inner ring (model.projectAnchor).
-  // Sorting is O(p log p) in projects.
-  function slotAnchors(rows, focus) {
+  // Where the P1s sit: evenly spaced around the outer orbit, in a fixed
+  // order (by each name's hash), so clusters never pile onto one angle. Only
+  // P1s get slots, so no toggle, refresh or focus can move one; only a vault
+  // priority change can (operator: "P1's should stay where they are
+  // regardless of the visibility of other projects"). Every other shown
+  // project takes its fixed hashed spot on the inner ring
+  // (model.projectAnchor). Sorting is O(p log p) in projects.
+  // Marked projects: every P1, and every project the operator turned on.
+  const marked = (r, focus) => r.key !== NO_PROJECT && (r.p1 || focus.projects[r.key] === true);
+  function slotAnchors(rows) {
     const ang = (k) => M().seededAngle('project:' + k);
-    const keys = rows.filter(r => r.key !== NO_PROJECT && (r.p1 || focus.projects[r.key] === true)).map(r => r.key)
+    const keys = rows.filter(r => r.key !== NO_PROJECT && r.p1).map(r => r.key)
       .sort((a, b) => ang(a) - ang(b) || (a < b ? -1 : a > b ? 1 : 0));
     return Object.fromEntries(keys.map((k, i) => {
       const t = (i / keys.length) * 2 * Math.PI;
@@ -111,7 +114,8 @@
 
   // The Battle plan: contacts keyed to their row (so a cluster and its marker
   // share one anchor), filtered by project and layer, the selected contact
-  // always kept; plus a marker for every P1, which no toggle can remove.
+  // always kept; plus a marker for every slotted project (every P1, which no
+  // toggle can remove, and every project the operator turned on).
   // Moves stay unlabelled unless their project is focused or they are
   // selected: a ring of titles is the clutter this view exists to remove.
   function battleView(contacts, rows, focus, selected) {
@@ -126,7 +130,20 @@
       const quiet = c.layer === 'move' && c.id !== selected && !(focused && focus.focus === key);
       out.push({ ...c, project: key || null, unlabelled: quiet });
     }
-    const anchors = slotAnchors(rows, focus);
+    const anchors = slotAnchors(rows);
+    // Every other shown project (live signal, or turned on) starts at its
+    // hashed spot on the inner ring; several can land together, so they are
+    // spread apart within the inner band. P1 slots are never touched.
+    const inner = new Set();
+    // Built from visibility *without* the focus, so focusing a project only
+    // dims the rest and never moves anything.
+    const unfocused = { ...focus, focus: null };
+    for (const r of rows) {
+      if (r.key === NO_PROJECT || anchors[r.key]) continue;
+      if (projectVisible(r, unfocused) || marked(r, unfocused)) inner.add(r.key);
+    }
+    const spread = M().separate([...inner].sort().map(k => ({ id: k, ...M().projectAnchor(k) })), PROJECT_GAP, { band: INNER_BAND });
+    for (const p of spread) anchors[p.id] = { x: p.x, y: p.y };
     // A selected contact kept from a hidden project with no slot has no
     // cluster to sit in; at its hashed spot it would read as part of whatever
     // cluster is there. It goes to the empty centre, under its project's name.
@@ -135,11 +152,16 @@
         anchors[c.project] = { x: 0, y: 0 };
       }
     }
-    const markers = rows.filter(r => r.p1).map(r => ({
+    // Every P1 gets its marker at its slot; a project the operator turned on
+    // gets its marker at its fixed spot, so its cluster is never nameless.
+    const markers = rows.filter(r => marked(r, focus)).map(r => ({
       key: r.key, label: r.label, ...(anchors[r.key] || M().projectAnchor(r.key)),
       hollow: r.live === 0, dim: focused && focus.focus !== r.key,
+      // Names that always show; the rest appear where there is room, so a
+      // crowd of projects never prints names on top of each other.
+      mustShow: r.p1 || (focused && focus.focus === r.key),
     }));
-    return { contacts: out, markers, anchors };
+    return { contacts: out, markers, anchors, focusKey: focused ? focus.focus : null };
   }
 
   // The Engagement map filters by layer only: it is time across everything,
@@ -164,6 +186,13 @@
   }
   function focusProject(focus, key) {
     return { ...focus, focus: focus.focus === key ? null : key };
+  }
+  // A click on a project's name on the map: focus it (as a double-click in
+  // the index does) and select its note, so its intel opens; a click on the
+  // focused project's name ends the focus and clears the selection.
+  function projectClick(focus, key) {
+    const leaving = focus.focus === key;
+    return { focus: focusProject(focus, key), selected: leaving ? null : `Projects/${key}` };
   }
   const setAll = (focus, rows, v) => ({ ...focus, focus: null, projects: Object.fromEntries(rows.map(r => [r.key, v])) });
   const showAll = (focus, rows) => setAll(focus, rows, true);
@@ -192,9 +221,9 @@
     return JSON.stringify({ projects: focus.projects, layers: focus.layers });
   }
 
-  const api = {
+  const api = { PROJECT_GAP, INNER_BAND,
     LIVE_LAYERS, emptyFocus, projectRows, projectVisible, layerVisible, battleView, engagementView,
-    toggleProject, toggleLayer, focusProject, focusLost, showAll, showNone, parseSaved, serializeFocus, nextClick,
+    toggleProject, toggleLayer, focusProject, projectClick, focusLost, showAll, showNone, parseSaved, serializeFocus, nextClick,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);

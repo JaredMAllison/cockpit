@@ -241,3 +241,82 @@ test('focusLost: true only when the focused project has no row', () => {
   assert.equal(F.focusLost(F.focusProject(F.emptyFocus(), 'gone'), rows), true);
   assert.equal(F.focusLost(F.emptyFocus(), rows), false);
 });
+
+test('battleView: toggling a project never moves a P1', () => {
+  // A non-P1 turned on once took a ring slot, respacing every P1 (operator:
+  // "P1's should stay where they are regardless of the visibility of other projects").
+  const rows = rowsOf();
+  const before = F.battleView(CONTACTS, rows, F.emptyFocus(), null).anchors;
+  const ws = rows.find(r => r.key === 'workshop');
+  const on = F.toggleProject(F.emptyFocus(), ws);
+  const after = F.battleView(CONTACTS, rows, on, null);
+  assert.deepEqual(after.anchors.garden, before.garden);
+  assert.deepEqual(after.anchors.paperwork, before.paperwork);
+  const m = after.markers.find(x => x.key === 'workshop');
+  assert.ok(m, 'workshop has a marker');
+  assert.equal(m.label, 'Workshop');
+  assert.equal(m.hollow, true);
+  const home = require('../holotable-ui/model.js').projectAnchor('workshop');
+  assert.deepEqual({ x: m.x, y: m.y }, home);
+  const off = F.battleView(CONTACTS, rows, F.toggleProject(on, ws), null);
+  assert.equal(off.markers.some(x => x.key === 'workshop'), false);
+  assert.deepEqual(off.anchors.garden, before.garden);
+});
+
+test('battleView: shown non-P1 projects are spread within the inner band; P1s never move', () => {
+  // Their spots come from their names, so several can land together; spread
+  // them within the inner band instead of piling up.
+  const names = Array.from({ length: 30 }, (_, i) => `side${i}`);
+  const projects = [...PROJECTS, ...names.map(n => ({ name: n, title: n, priority: 3, status: 'active', p1: false }))];
+  const contacts = [...CONTACTS, ...names.map(n => c(`Tasks/${n}`, 'move', n))];
+  const rows = F.projectRows(projects, contacts);
+  const base = F.battleView(CONTACTS, F.projectRows(PROJECTS, CONTACTS), F.emptyFocus(), null).anchors;
+  const v = F.battleView(contacts, rows, F.emptyFocus(), null);
+  assert.deepEqual(v.anchors.garden, base.garden);
+  assert.deepEqual(v.anchors.paperwork, base.paperwork);
+  const M = require('../holotable-ui/model.js');
+  for (const n of names) {
+    const r = Math.hypot(v.anchors[n].x, v.anchors[n].y);
+    assert.ok(r >= F.INNER_BAND[0] - 1e-9 && r <= F.INNER_BAND[1] + 1e-9, `${n} at ${r}`);
+  }
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+    const a = v.anchors[names[i]], b = v.anchors[names[j]];
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= F.PROJECT_GAP - 1e-6, `${names[i]} / ${names[j]}`);
+  }
+});
+
+test('battleView: markers say which names must always show (P1s and the focused project)', () => {
+  // Operator: when names can't all fit, non-P1 project names appear as you zoom in.
+  const rows = rowsOf();
+  const ws = rows.find(r => r.key === 'workshop');
+  const on = F.toggleProject(F.emptyFocus(), ws);
+  let m = Object.fromEntries(F.battleView(CONTACTS, rows, on, null).markers.map(x => [x.key, x]));
+  assert.equal(m.garden.mustShow, true);
+  assert.equal(m.workshop.mustShow, false);
+  const v = F.battleView(CONTACTS, rows, F.focusProject(on, 'workshop'), null);
+  m = Object.fromEntries(v.markers.map(x => [x.key, x]));
+  assert.equal(m.workshop.mustShow, true);
+  assert.equal(v.focusKey, 'workshop');
+});
+
+test('projectClick focuses the project and selects its note', () => {
+  const r = F.projectClick(F.emptyFocus(), 'workshop');
+  assert.equal(r.focus.focus, 'workshop');
+  assert.equal(r.selected, 'Projects/workshop');
+});
+
+test('projectClick on the focused project ends the focus and clears the selection', () => {
+  const r = F.projectClick(F.focusProject(F.emptyFocus(), 'workshop'), 'workshop');
+  assert.equal(r.focus.focus, null);
+  assert.equal(r.selected, null);
+});
+
+test('battleView: focusing a project moves nothing (inner spots ignore focus)', () => {
+  const names = Array.from({ length: 12 }, (_, i) => `side${i}`);
+  const projects = [...PROJECTS, ...names.map(n => ({ name: n, title: n, priority: 3, status: 'active', p1: false }))];
+  const contacts = [...CONTACTS, ...names.map(n => c(`Tasks/${n}`, 'move', n))];
+  const rows = F.projectRows(projects, contacts);
+  const free = F.battleView(contacts, rows, F.emptyFocus(), null).anchors;
+  const focused = F.battleView(contacts, rows, F.focusProject(F.emptyFocus(), 'side3'), null).anchors;
+  for (const n of names) assert.deepEqual(focused[n], free[n], n);
+});
