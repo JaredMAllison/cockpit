@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 — Battle plan tile hides P1 names
+
+- In a tile (thumbnail), the Battle plan no longer draws P1 project names; the P1 markers still draw, so a P1 cannot fall out of sight. The focused project keeps its name in a tile. The hero is unchanged: P1 names always show.
+- `filters.js` markers carry `keepInTile`; `scene.js` reads it for tile label visibility instead of reusing `mustShow`.
+
 ## 2026-11-29 — Search hits stay lit
 
 - While a search is active, every result stays on both maps with a faint amber ring and its name, whatever the project and layer toggles say (undated hits get a place in Engagement's no-date band). Clearing the search removes them. Before, a picked hit vanished on click-away when its project or layer was off.

@@ -164,6 +164,10 @@
       // Names that always show; the rest appear where there is room, so a
       // crowd of projects never prints names on top of each other.
       mustShow: r.p1 || (focused && focus.focus === r.key),
+      // In a tile (thumbnail) P1 names hide so the small view stays readable;
+      // the marker itself still draws, so a P1 never falls out of sight. Only
+      // the focused project keeps its name there (operator, 2026-12-01).
+      keepInTile: !!(focused && focus.focus === r.key),
     }));
     return { contacts: out, markers, anchors, focusKey: focused ? focus.focus : null };
   }
