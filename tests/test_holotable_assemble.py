@@ -98,3 +98,29 @@ def test_a_body_with_the_scan_mark_reads_as_unscanned():
     c = build(tasks, {"Tasks/mid": "Scan open: 2026-11-29\n- [ ] one"})["contacts"][0]
     assert c["kind"] == "task"
     assert any(w["measure"] == "scan_open" for w in c["why"])
+
+
+def _t(id, layer, kind, days_out):
+    return {"id": id, "layer": layer, "kind": kind, "date": "2026-12-01",
+            "trajectory": {"days_out": days_out, "in_ring": days_out <= 7}}
+
+
+def test_forecast_names_targets_in_status_then_urgency_order():
+    f = forecast([_t("on-late", "move", "route", 5), _t("unc", "blip", "task", 3),
+                  _t("off-b", "hostile", "route", 0), _t("on-early", "move", "route", 1),
+                  _t("off-a", "hostile", "route", -10)])
+    assert f["targets"] == [
+        {"id": "off-a", "status": "off"}, {"id": "off-b", "status": "off"},
+        {"id": "unc", "status": "uncertain"},
+        {"id": "on-early", "status": "on"}, {"id": "on-late", "status": "on"}]
+
+
+def test_forecast_targets_agree_with_counts_and_exclude_non_targets():
+    f = forecast([_t("a", "hostile", "route", -1), _t("b", "move", "route", 2),
+                  _t("c", "body", "task", 4), _t("dead", "derelict", "task", -20),
+                  _t("far", "body", "task", 31)])
+    statuses = [t["status"] for t in f["targets"]]
+    assert len(f["targets"]) == f["in_range"] == 3
+    assert statuses.count("on") == f["on_track"]
+    assert statuses.count("uncertain") == f["uncertain"]
+    assert {t["id"] for t in f["targets"]} == {"a", "b", "c"}

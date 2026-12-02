@@ -5,6 +5,11 @@
 - In a tile (thumbnail), the Battle plan no longer draws P1 project names; the P1 markers still draw, so a P1 cannot fall out of sight. The focused project keeps its name in a tile. The hero is unchanged: P1 names always show.
 - `filters.js` markers carry `keepInTile`; `scene.js` reads it for tile label visibility instead of reusing `mustShow`.
 
+## 2026-11-30 — Target list (which targets are on track)
+
+- Tap the Engagement forecast line (main view only, marked ▾) to list the targets behind the count: ✗ not on track, ? uncertain, ✓ on track, most urgent first, each with when, the reason in plain words and the next move. Tap a row to select that contact. Only the operator opens or closes it; a poll never does.
+- The forecast now names its targets (`forecast.targets`, `[{id, status}]`, status `off`/`uncertain`/`on`) from the same pass as the counts, so the list cannot disagree with the number above it.
+
 ## 2026-11-29 — Search hits stay lit
 
 - While a search is active, every result stays on both maps with a faint amber ring and its name, whatever the project and layer toggles say (undated hits get a place in Engagement's no-date band). Clearing the search removes them. Before, a picked hit vanished on click-away when its project or layer was off.

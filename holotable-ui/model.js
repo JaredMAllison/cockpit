@@ -228,7 +228,68 @@
     return polled || null;
   }
 
-  const api = { ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  // The target list behind the forecast line (design 2026-11-30). The backend
+  // names the targets and their status, so the list always agrees with the
+  // count; this only turns each into plain words for one row.
+  const TARGET_MARK = { off: '✗', uncertain: '?', on: '✓' };
+  const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  function targetWhen(days, date) {
+    if (days < 0) return `${-days}d over`;
+    if (days === 0) return 'today';
+    if (days === 1) return 'tomorrow';
+    if (days < 7 && /^\d{4}-\d{2}-\d{2}$/.test(date || '')) {
+      return WEEKDAY[new Date(date + 'T00:00:00Z').getUTCDay()];   // UTC: no zone shift
+    }
+    return `in ${days}d`;
+  }
+
+  // overdue_days is not here: it is skipped in targetReason, because the
+  // when column already says "Nd over".
+  const REASON = {
+    hold_silent_days: v => `silent hold ${v}d`,
+    no_since: v => (v === 'waiting' ? 'waiting, no since date' : 'hold, no since date'),
+    invalid_since: () => 'bad since date',
+    invalid_waiting_since: () => 'bad since date',
+    waiting_days: v => `waiting ${v}d`,
+    hold_days_left: v => `holds need ${v}d`,
+    unscanned: () => 'not broken down',
+    scan_open: () => 'scan open',
+  };
+
+  function targetReason(why) {
+    const list = (why || []).filter(w => w.measure !== 'next_move' && w.measure !== 'overdue_days');
+    const days = list.find(w => w.measure === 'days_left');
+    const hasSteps = list.some(w => w.measure === 'steps_left');
+    const out = [];
+    for (const w of list) {
+      if (w.measure === 'days_left' && hasSteps) continue;  // folded into the steps phrase
+      if (w.measure === 'steps_left') {
+        out.push(`${w.value} steps` + (days ? `, ${days.value} days` : ''));
+      } else if (REASON[w.measure]) {
+        out.push(REASON[w.measure](w.value));
+      } else {
+        out.push(`${w.measure} ${w.value}`);                 // never drop an unknown reason
+      }
+    }
+    return out.join(' · ');
+  }
+
+  function targetRows(payload) {
+    const targets = payload && payload.forecast && payload.forecast.targets;
+    if (!Array.isArray(targets)) return [];
+    const byId = new Map((payload.contacts || []).map(c => [c.id, c]));
+    const rows = [];
+    for (const t of targets) {
+      const c = byId.get(t.id);
+      if (!c || !c.trajectory) continue;                     // count and contacts raced: skip, don't throw
+      rows.push({ id: c.id, status: t.status, mark: TARGET_MARK[t.status] || '?', label: c.label || c.id,
+                  when: targetWhen(c.trajectory.days_out, c.date), reason: targetReason(c.why), move: c.move || null });
+    }
+    return rows;
+  }
+
+  const api = { targetRows, ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
