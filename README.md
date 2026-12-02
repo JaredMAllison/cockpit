@@ -26,7 +26,7 @@ The holotable never writes the vault itself. Writes go through Spellbook, the sc
 | File | Role |
 |---|---|
 | `cockpit.py` | Server: static files (path-traversal protected), `/api/holotable`, `/api/holotable/intel/<note>`, `/api/health`, `/api/operator`, `/api/map`, vault read |
-| `holotable/` | Backend: route parser, wikilink index, contact classifier, forecast, assembly |
+| `holotable/` | Backend: route parser, wikilink index, contact classifier, forecast (counts plus the named target list), assembly |
 | `holotable.html` | Page: CDN scripts, hooks, pure modules, then `Holotable.jsx` |
 | `holotable-ui/model.js`, `windows.js`, `intel.js`, `filters.js`, `adls.js` | Pure logic, dual export, tested with `node --test tests-js/` |
 | `holotable-ui/scene.js` | three.js maps |

@@ -106,14 +106,41 @@ function MapView({ kind, payload, view, live, selected, onSelect, onProjectClick
   return <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} />;
 }
 
-function ForecastLine({ payload, error, hero }) {
+// In the hero, the line's text is the switch for the target list. Only the
+// text takes the tap, so the rest of the strip still passes clicks to the map;
+// in a tile nothing takes it, so a tap still promotes the tile.
+function ForecastLine({ payload, error, hero, open, onToggle }) {
   const text = H.forecastText(payload, error);
   const hot = (!payload && error) || payload && (payload.stale || payload.contacts.some(c => c.layer === 'hostile'));
   return (
     <div data-map-occluder style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: hero ? '8px 14px' : '3px 8px',
                   fontSize: hero ? 26 : 16, letterSpacing: 2, color: hot ? C.hostile : C.move,
                   background: 'linear-gradient(#04131aee, #04131a00)', pointerEvents: 'none', zIndex: 2 }}>
-      {text}
+      {hero
+        ? <span onClick={onToggle} title={open ? 'Hide the target list' : 'Show which targets these are'}
+                style={{ pointerEvents: 'auto', cursor: 'pointer' }}>{text} {open ? '▴' : '▾'}</span>
+        : text}
+    </div>
+  );
+}
+
+// The targets behind the forecast count, worst first (design 2026-11-30).
+// Vault text renders as React text only.
+const TARGET_COLOR = { off: C.hostile, uncertain: C.dim, on: C.move };
+function TargetList({ rows, onSelect }) {
+  return (
+    <div data-map-occluder className="holo-scroll" style={{ position: 'absolute', left: 14, top: 50, maxWidth: '62%', maxHeight: '45%',
+                  overflowY: 'auto', background: '#061820e6', border: `1px solid ${C.edge}`, padding: '6px 10px', zIndex: 2, fontSize: 18 }}>
+      {rows.length === 0 && <div style={{ color: C.dim }}>No targets in range</div>}
+      {rows.map(r => (
+        <div key={r.id} onClick={() => onSelect(r.id)} style={{ cursor: 'pointer', padding: '3px 0', lineHeight: 1.3 }}>
+          <span style={{ color: TARGET_COLOR[r.status] || C.dim, display: 'inline-block', width: 22 }}>{r.mark}</span>
+          <span style={{ color: C.text }}>{r.label}</span>
+          <span style={{ color: TARGET_COLOR[r.status] || C.dim }}> · {r.when}</span>
+          {r.reason && <span style={{ color: C.dim }}> · {r.reason}</span>}
+          {r.move && <div style={{ color: C.move, paddingLeft: 22, fontSize: 16 }}>→ {r.move}</div>}
+        </div>
+      ))}
     </div>
   );
 }
@@ -420,6 +447,8 @@ function Holotable() {
   const adls = adlDone.reduce(H.withoutAdl, H.adlTitles(adlData));
   const onAdlDone = (title) => { markAdlDone(title); setAdlDone(d => [...d, title]); };
   const [modeOverride, setModeOverride] = React.useState(null);
+  // Target list: opened and closed only by the operator's tap, never by a poll.
+  const [targetsOpen, setTargetsOpen] = React.useState(false);
   const [ttydPort, setTtydPort] = React.useState(null);
   const spellbookSrc = H.spellbookUrl(ttydPort);
 
@@ -570,7 +599,8 @@ function Holotable() {
           : <div style={{ padding: 20, color: C.dim }}>Resolving operator…</div>)}
         {frame('engagement', (hero) => (
           <React.Fragment>
-            <ForecastLine payload={payload} error={error} hero={hero} />
+            <ForecastLine payload={payload} error={error} hero={hero} open={targetsOpen} onToggle={() => setTargetsOpen(o => !o)} />
+            {hero && targetsOpen && <TargetList rows={H.targetRows(payload)} onSelect={select} />}
             <MapView kind="engagement" payload={payload} view={engagement} live={hero} selected={win.selected} onSelect={select} camera={camera} />
             {hero && mapBack}
             {payload && payload.contacts.length === 0 && (
