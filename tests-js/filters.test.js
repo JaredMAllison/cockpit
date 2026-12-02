@@ -335,3 +335,19 @@ test('battleView: focusing a project moves nothing (inner spots ignore focus)', 
   const focused = F.battleView(contacts, rows, F.focusProject(F.emptyFocus(), 'side3'), null).anchors;
   for (const n of names) assert.deepEqual(focused[n], free[n], n);
 });
+
+test('search hits stay on both maps, marked, whatever the filters say', () => {
+  // Operator: a picked search hit vanished on click-away when its project or
+  // layer was off. While a search is active its results stay lit.
+  const rows = rowsOf();
+  const lit = new Set(['Tasks/w1', 'Tasks/g3']);   // undated workshop task; garden derelict (layer off)
+  const v = F.battleView(CONTACTS, rows, F.emptyFocus(), null, lit);
+  const byId = Object.fromEntries(v.contacts.map(c => [c.id, c]));
+  assert.ok(byId['Tasks/w1'] && byId['Tasks/w1'].lit);
+  assert.ok(byId['Tasks/g3'] && byId['Tasks/g3'].lit);
+  assert.equal(byId['Tasks/g1'].lit, undefined);
+  const e = F.engagementView(CONTACTS, F.emptyFocus(), null, lit);
+  assert.ok(e.some(c => c.id === 'Tasks/w1' && c.lit));
+  // No search: unchanged.
+  assert.equal(F.battleView(CONTACTS, rows, F.emptyFocus(), null).contacts.some(c => c.id === 'Tasks/w1'), false);
+});

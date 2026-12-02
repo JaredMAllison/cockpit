@@ -118,17 +118,21 @@
   // toggle can remove, and every project the operator turned on).
   // Moves stay unlabelled unless their project is focused or they are
   // selected: a ring of titles is the clutter this view exists to remove.
-  function battleView(contacts, rows, focus, selected) {
+  // `lit`: ids of the active search's results (a Set). They stay on the map,
+  // marked and named, whatever the project and layer toggles say, until the
+  // search is cleared (operator, 2026-11-29: a picked hit vanished on click-away).
+  function battleView(contacts, rows, focus, selected, lit) {
     const keyOf = keyLookup(rows);
     const shown = new Map(rows.map(r => [r.key, projectVisible(r, focus)]));
     const focused = focus.focus !== null && focus.focus !== undefined;
     const out = [];
     for (const c of contacts || []) {
       const key = keyOf(c.project);
-      const keep = c.id === selected || (shown.get(key) !== false && layerVisible('battle', c.layer, focus));
+      const isLit = !!(lit && lit.has(c.id));
+      const keep = c.id === selected || isLit || (shown.get(key) !== false && layerVisible('battle', c.layer, focus));
       if (!keep) continue;
-      const quiet = c.layer === 'move' && c.id !== selected && !(focused && focus.focus === key);
-      out.push({ ...c, project: key || null, unlabelled: quiet });
+      const quiet = c.layer === 'move' && c.id !== selected && !isLit && !(focused && focus.focus === key);
+      out.push({ ...c, project: key || null, unlabelled: quiet, ...(isLit ? { lit: true } : {}) });
     }
     const anchors = slotAnchors(rows);
     // Every other shown project (live signal, or turned on) starts at its
@@ -170,8 +174,10 @@
 
   // The Engagement map filters by layer only: it is time across everything,
   // and hiding a project there could hide a hostile.
-  function engagementView(contacts, focus, selected) {
-    return (contacts || []).filter(c => c.id === selected || layerVisible('engagement', c.layer, focus));
+  function engagementView(contacts, focus, selected, lit) {
+    return (contacts || [])
+      .filter(c => c.id === selected || (lit && lit.has(c.id)) || layerVisible('engagement', c.layer, focus))
+      .map(c => (lit && lit.has(c.id) ? { ...c, lit: true } : c));
   }
 
   // Focus on a project that has left the data (completed, renamed) would pan
