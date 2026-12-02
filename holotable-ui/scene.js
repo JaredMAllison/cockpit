@@ -113,9 +113,11 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
       tagLabel(s, { wx: a.x, wy: a.y, dotR: 0, keep: false, must: a.name === opts.focusKey, priority: PRIORITY.project, project: a.name });
       dynamic.add(s); labels.push(s);
     }
-    // Project markers sit under the dots. A P1's (and the focused project's)
-    // name always shows, even in a tile, so a P1 can't fall out of sight; other
-    // names show where there is room. A click on a name focuses the project.
+    // Project markers sit under the dots, and every marker draws in a tile too,
+    // so a P1 can't fall out of sight. In the hero a P1's (and the focused
+    // project's) name always shows; other names show where there is room. In a
+    // tile only the focused project keeps its name (keepInTile, filters.js).
+    // A click on a name focuses the project.
     markers = [];
     for (const mk of opts.markers || []) {
       const m = new THREE.Mesh(mk.hollow ? markerRingGeo : markerFillGeo, mk.dim ? markerMat.dim : markerMat.on);
@@ -123,7 +125,7 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
       dynamic.add(m); markers.push(m);
       const s = labelSprite(mk.label, MARKER_COLOR);
       s.material.opacity = mk.dim ? 0.3 : 1;
-      tagLabel(s, { wx: mk.x, wy: mk.y, dotR: MARKER_R, keep: mk.mustShow, must: mk.mustShow,
+      tagLabel(s, { wx: mk.x, wy: mk.y, dotR: MARKER_R, keep: mk.keepInTile, must: mk.mustShow,
                     priority: mk.mustShow ? PRIORITY.project + 10 : PRIORITY.project, project: mk.key });
       dynamic.add(s); labels.push(s);
     }

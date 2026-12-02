@@ -67,6 +67,21 @@ test('battleView: P1 markers hollow when nothing live, dimmed outside focus', ()
   assert.deepEqual(ids(g.contacts), ['Tasks/g1', 'Tasks/g2']);
 });
 
+test('battleView: P1 names hide in a tile; only the focused project keeps its name there', () => {
+  // Operator, 2026-12-01: hide P1 project names on the Battle plan in thumbnail
+  // view. The marker itself stays, so a P1 still cannot fall out of sight.
+  const rows = rowsOf();
+  const v = F.battleView(CONTACTS, rows, F.emptyFocus(), null);
+  const m = Object.fromEntries(v.markers.map(x => [x.key, x]));
+  assert.equal(m.garden.mustShow, true);          // hero: a P1 name always shows
+  assert.equal(m.garden.keepInTile, false);       // tile: P1 names hide
+  assert.equal(m.paperwork.keepInTile, false);
+  const g = F.battleView(CONTACTS, rows, F.focusProject(F.emptyFocus(), 'garden'), null);
+  const gm = Object.fromEntries(g.markers.map(x => [x.key, x]));
+  assert.equal(gm.garden.keepInTile, true);       // the focused project stays named
+  assert.equal(gm.paperwork.keepInTile, false);
+});
+
 test('focusProject on the focused project again leaves focus', () => {
   const f = F.focusProject(F.focusProject(F.emptyFocus(), 'garden'), 'garden');
   assert.equal(f.focus, null);
