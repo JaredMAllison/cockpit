@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 — Battle plan tile hides P1 names
+
+- In a tile (thumbnail), the Battle plan no longer draws P1 project names; the P1 markers still draw, so a P1 cannot fall out of sight. The focused project keeps its name in a tile. The hero is unchanged: P1 names always show.
+- `filters.js` markers carry `keepInTile`; `scene.js` reads it for tile label visibility instead of reusing `mustShow`.
+
 ## 2026-11-29 — View sync (Claude in Spellbook sees the screen)
 
 - The holotable posts what is on screen (Reader note, selected node, focused project, hero) to `POST /api/holotable/view` on every change; ids only, validated (no `..`, no leading `/`, no control characters, 300 chars), body capped at 4 KB, kept in memory only.
