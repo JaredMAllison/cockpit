@@ -13,6 +13,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from datetime import date, datetime
 
+from inbox_capture import append_capture
+
 from statemap.assemble import assemble
 from statemap.work import attach_overdue
 from statemap.machine import SNAPSHOT_STALE_AFTER, machine_cells, snapshot_age
@@ -402,25 +404,6 @@ def _text(body, code=200):
     return code, "text/plain", body
 
 
-def _ends_with_newline(path):
-    """True if the file is newline-terminated, or does not need one.
-
-    Reads only the final byte -- Inbox.md grows without bound and is appended
-    to on every capture, so slurping it to inspect one character would make
-    each append proportional to the file's whole history.
-
-    Missing or empty files return True: there is nothing to separate from, so
-    the caller must not emit a leading newline.
-    """
-    try:
-        with path.open("rb") as f:
-            f.seek(-1, os.SEEK_END)
-            return f.read(1) == b"\n"
-    except (OSError, ValueError):
-        # ValueError: seek before start of an empty file. OSError: missing file.
-        return True
-
-
 def _check_vault():
     """Warn once if the vault path is not writable, then rely on OS-level errors."""
     global _VAULT_WARNING
@@ -585,25 +568,20 @@ class CockpitHandler(BaseHTTPRequestHandler):
             self._respond(code, body, ctype)
 
         elif path == "/api/vault/append-inbox":
+            # One-line entry, or verbatim payload in Inbox/ plus a one-line
+            # stub when the text has line breaks (see inbox_capture.py).
             text = data.get("text", "")
             inbox = VAULT / "Inbox.md"
-            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-            # Newline contract: an entry OWNS its trailing newline, and adds a
-            # leading one only when the file is not already newline-terminated.
-            #
-            # The previous form -- f"\n- [...] {text}" with no trailing newline
-            # -- had this backwards and broke in both directions:
-            #   * file already ended in \n -> a blank line was inserted
-            #   * file left unterminated   -> the NEXT writer concatenated onto
-            #                                 this entry's line
-            # Both were observed in Inbox.md on 2026-08-07.
-            entry = f"- [{timestamp}] {text}\n"
-            with inbox.open("a", encoding="utf-8") as f:
-                if not _ends_with_newline(inbox):
-                    f.write("\n")
-                f.write(entry)
-            print(f"[cockpit] Appended to Inbox.md: {text[:60]}...")
-            code, ctype, body = _json({"appended": True, "inbox_entry": entry.strip()})
+            try:
+                payload = append_capture(inbox, text, author=OPERATOR_NAME.title())
+            except OSError as e:
+                # Fail loudly: a capture the operator believes was held but
+                # was not is the costliest failure a prosthetic can have.
+                code, ctype, body = _json({"appended": False, "error": str(e)}, 500)
+            else:
+                print(f"[cockpit] Appended to Inbox.md: {text[:60]}...")
+                code, ctype, body = _json({"appended": True,
+                                           "payload": payload.name if payload else None})
             self._respond(code, body, ctype)
 
         else:
