@@ -65,6 +65,15 @@ TTYD_PORT = TTYD_PORTS.get(OPERATOR_NAME)
 if TTYD_PORT is None:
     print(f"[cockpit] WARN: no ttyd port mapped for operator {OPERATOR_NAME!r}; terminal disabled", file=sys.stderr)
 
+# Where the browser loads Spellbook when a front proxies it (e.g. "/spellbook/" behind
+# floor_setup's nginx: TLS + basic auth, ttyd on a UNIX socket with no TCP port). Unset
+# means ttyd is on this machine's loopback at TTYD_PORT, reachable only from its own browser.
+# Only a same-origin path is accepted: a full URL here would send the shell elsewhere.
+_sb = os.environ.get("SPELLBOOK_PATH", "").strip()
+SPELLBOOK_PATH = _sb if _sb.startswith("/") and not _sb.startswith("//") else None
+if _sb and SPELLBOOK_PATH is None:
+    print(f"[cockpit] WARN: SPELLBOOK_PATH {_sb!r} is not a same-origin path; ignored", file=sys.stderr)
+
 
 def check_service(name, url, timeout=5):
     """Probe a service health endpoint. Returns (status, latency_ms)."""
@@ -430,7 +439,7 @@ class CockpitHandler(BaseHTTPRequestHandler):
             return
 
         if rel == "api/operator":
-            code, ctype, body = _json({"operator": OPERATOR_NAME, "agent_content": OPERATOR_AGENT, "ttyd_port": TTYD_PORT})
+            code, ctype, body = _json({"operator": OPERATOR_NAME, "agent_content": OPERATOR_AGENT, "ttyd_port": TTYD_PORT, "spellbook_path": SPELLBOOK_PATH})
             self._respond(code, body, ctype)
             return
 

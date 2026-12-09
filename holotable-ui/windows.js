@@ -77,10 +77,12 @@
     }
   }
 
-  // Spellbook (ttyd) is an unauthenticated shell, so it listens on loopback only: the cockpit
-  // reaches it from this machine's browser and nowhere else. LAN Spellbook needs ttyd behind
-  // the authenticated front first (seeded with the deck move).
-  function spellbookUrl(port) {
+  // Spellbook (ttyd) is an unauthenticated shell. Behind a front (floor_setup's nginx: TLS +
+  // basic auth, ttyd on a UNIX socket) the server hands over a same-origin path, which works
+  // from any device that can reach the front. Without one, ttyd listens on loopback only and
+  // the cockpit reaches it from this machine's browser and nowhere else.
+  function spellbookUrl(port, path) {
+    if (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')) return path;
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
     return `http://localhost:${port}`;
   }
