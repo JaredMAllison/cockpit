@@ -166,3 +166,14 @@ test('spellbookUrl refuses a non-port', () => {
   assert.equal(spellbookUrl(70000), null);
   assert.equal(spellbookUrl('7682/x'), null);
 });
+
+test('spellbookUrl uses the front\'s same-origin path when the server gives one', () => {
+  assert.equal(spellbookUrl(7682, '/spellbook/'), '/spellbook/');
+  assert.equal(spellbookUrl(null, '/spellbook/'), '/spellbook/');
+});
+
+test('spellbookUrl ignores a path that would leave this origin', () => {
+  assert.equal(spellbookUrl(7682, '//evil.example/'), 'http://localhost:7682');
+  assert.equal(spellbookUrl(7682, 'https://evil.example/'), 'http://localhost:7682');
+  assert.equal(spellbookUrl(null, 'spellbook/'), null);
+});

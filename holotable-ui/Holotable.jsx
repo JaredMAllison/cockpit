@@ -452,11 +452,12 @@ function Holotable() {
   const [modeOverride, setModeOverride] = React.useState(null);
   // Target list: opened and closed only by the operator's tap, never by a poll.
   const [targetsOpen, setTargetsOpen] = React.useState(false);
-  const [ttydPort, setTtydPort] = React.useState(null);
-  const spellbookSrc = H.spellbookUrl(ttydPort);
+  const [spellbook, setSpellbook] = React.useState({ port: null, path: null });
+  const spellbookSrc = H.spellbookUrl(spellbook.port, spellbook.path);
 
   React.useEffect(() => {
-    fetch('/api/operator').then(r => r.ok ? r.json() : null).then(d => d && setTtydPort(d.ttyd_port)).catch(() => {});
+    fetch('/api/operator').then(r => r.ok ? r.json() : null)
+      .then(d => d && setSpellbook({ port: d.ttyd_port, path: d.spellbook_path })).catch(() => {});
   }, []);
   React.useEffect(() => { dispatch({ type: 'dataRefreshed' }); }, [data]);
   React.useEffect(() => {
