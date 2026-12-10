@@ -13,7 +13,8 @@ def test_plain_checklist_is_all_moves():
 def test_hourglass_marks_a_hold_with_since_and_chase():
     (step,) = parse_route("- [ ] ⏳ referral (since 2026-11-20) (chase 5d)")
     assert step == {"text": "referral", "type": "hold", "done": False,
-                    "since": date(2026, 11, 20), "since_raw": "2026-11-20", "chase_days": 5}
+                    "since": date(2026, 11, 20), "since_raw": "2026-11-20", "chase_days": 5,
+                    "by": None, "by_raw": None}
 
 
 def test_capital_x_and_star_bullets():
@@ -69,3 +70,21 @@ def test_scan_open_ignored_in_fence_indent_or_midline():
     assert parse_scan_open("  Scan open: 2026-11-29") is None
     assert parse_scan_open("Notes. Scan open: 2026-11-29") is None
     assert parse_scan_open("") is None
+
+
+# The anchor: a step with a date it is committed to. The text keeps it, so the
+# Reader still shows the date; the parsed date feeds the forecast.
+def test_by_anchor_is_parsed_and_text_kept():
+    s = parse_route("- [ ] Book the fitting (by 2026-12-03)")[0]
+    assert s["by"] == date(2026, 12, 3) and s["by_raw"] == "2026-12-03"
+    assert s["text"] == "Book the fitting (by 2026-12-03)"
+
+
+def test_step_without_anchor_has_no_by():
+    s = parse_route("- [ ] Arrange a ride")[0]
+    assert s["by"] is None and s["by_raw"] is None
+
+
+def test_bad_by_anchor_keeps_raw():
+    s = parse_route("- [ ] x (by soon)")[0]
+    assert s["by"] is None and s["by_raw"] == "soon"

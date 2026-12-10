@@ -30,7 +30,8 @@ def forecast(contacts: list[dict], cfg: dict | None = None) -> dict:
     uncertain = sum(1 for t in named if t["status"] == "uncertain")
     rule = (f"Targets are dated items within {cfg['ring_days']} days, or overdue by up to "
             f"{cfg['derelict_days']} days. "
-            f"On track means broken into steps, nothing hostile, and the steps fit "
-            f"at {cfg['pace']} step a day. Not yet broken down counts as uncertain.")
+            f"On track means broken into steps, nothing hostile, and the undated steps fit "
+            f"at {cfg['pace']} step a day (today counts; due today with a step left is hostile). Dated steps keep to their own date "
+            f"and turn hostile only when it passes. Not yet broken down counts as uncertain.")
     return {"in_range": len(targets), "on_track": on_track, "uncertain": uncertain, "rule": rule,
             "targets": [{"id": t["id"], "status": t["status"]} for t in named]}

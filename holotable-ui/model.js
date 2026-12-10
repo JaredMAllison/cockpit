@@ -254,6 +254,8 @@
     waiting_days: v => `waiting ${v}d`,
     hold_days_left: v => `holds need ${v}d`,
     unscanned: () => 'not broken down',
+    dated_step_overdue_days: v => `dated step ${v}d over`,
+    invalid_by: () => 'bad by date',
     scan_open: () => 'scan open',
   };
 
@@ -261,9 +263,15 @@
     const list = (why || []).filter(w => w.measure !== 'next_move' && w.measure !== 'overdue_days');
     const days = list.find(w => w.measure === 'days_left');
     const hasSteps = list.some(w => w.measure === 'steps_left');
+    const nextDated = list.find(w => w.measure === 'next_dated');
     const out = [];
     for (const w of list) {
       if (w.measure === 'days_left' && hasSteps) continue;  // folded into the steps phrase
+      if (w.measure === 'next_dated') continue;             // folded into the dated phrase
+      if (w.measure === 'dated_steps') {
+        out.push(`${w.value} dated` + (nextDated ? `, next ${nextDated.value}` : ''));
+        continue;
+      }
       if (w.measure === 'steps_left') {
         out.push(`${w.value} steps` + (days ? `, ${days.value} days` : ''));
       } else if (REASON[w.measure]) {

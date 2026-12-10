@@ -104,6 +104,13 @@ Documented in `schemas.md` as part of the route format. In this plan it is
 text only: the forecast does not read it yet (seeded for the measured-pace
 work, design v2).
 
+**Update 2026-12-10: the forecast reads it.** A step with an anchor is
+*scheduled*: it leaves the pace count, and turns hostile only when its date
+passes while it is unchecked (`dated_step_overdue_days`). Undated steps are
+paced as before. An unparseable anchor is named (`invalid_by`) and the step
+is paced. Dated steps are not checked against each other; measured pace (v2)
+is where an overload of dated steps would show.
+
 ### Holotable: the Scan button and split view
 
 - **Scan button** in a task's intel panel (tasks only, not projects or other

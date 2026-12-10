@@ -105,6 +105,7 @@ A **target** is a contact with a `goal_date` inside the sensor ring. It is **on 
 - **Pace in v1 is a fixed, adjustable assumption** (default 1 move-step per day). Every target shows its math on selection: "4 steps left, 3 days left, assumes 1/day."
 - **Measured pace is v2**, likely derived from vault commit history (when boxes were checked), with no operator logging.
 - **Unscanned targets count as uncertain,** never as on track.
+- **Update 2026-12-10 (operator):** for targets due tomorrow or later, **today counts** as a day (a Saturday target seen on Thursday has three days, not two). A target **due today** with any move-step left stays hostile (operator ruling 2026-11-28, kept). **Dated steps** (`(by YYYY-MM-DD)`) are scheduled, not paced: see the scan design.
 
 ### Scanning ("break things down" for someone who can't hold the small steps)
 

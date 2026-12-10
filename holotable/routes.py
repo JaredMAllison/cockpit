@@ -11,6 +11,8 @@ HOLD_MARK = "⏳"
 _STEP = re.compile(r"^[-*] \[( |x|X)\] (.*)$")
 _SINCE = re.compile(r"\(since ([^)]*)\)")
 _CHASE = re.compile(r"\(chase (\d+)d\)")
+# Anchor: a date the step is committed to. Kept in the text (the Reader shows it).
+_BY = re.compile(r"\(by ([^)]*)\)")
 _FENCE = "```"
 
 
@@ -44,6 +46,7 @@ def parse_route(body: str) -> list[dict]:
         if is_hold:
             text = text[len(HOLD_MARK):].strip()
 
+        by_m = _BY.search(text)
         since_m = _SINCE.search(text)
         chase_m = _CHASE.search(text)
         text = _CHASE.sub("", _SINCE.sub("", text)).strip()
@@ -55,6 +58,8 @@ def parse_route(body: str) -> list[dict]:
             "since": _parse_date(since_m.group(1)) if since_m else None,
             "since_raw": since_m.group(1).strip() if since_m else None,
             "chase_days": int(chase_m.group(1)) if chase_m else None,
+            "by": _parse_date(by_m.group(1)) if by_m else None,
+            "by_raw": by_m.group(1).strip() if by_m else None,
         })
     return steps
 

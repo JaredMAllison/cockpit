@@ -232,6 +232,13 @@ test('targetRows: reasons in plain words, unknown measures kept, next_move exclu
   assert.equal(u.reason, 'not broken down');
 });
 
+test('targetRows: dated-step reasons in plain words', () => {
+  const why = [{ measure: 'dated_step_overdue_days', value: 2 }, { measure: 'invalid_by', value: '12/02' },
+               { measure: 'dated_steps', value: 2 }, { measure: 'next_dated', value: '2026-12-11' }];
+  const r = M.targetRows(tp([{ id: 'a', status: 'off' }], [c('a', 'hostile', 3, { why })]))[0];
+  assert.equal(r.reason, 'dated step 2d over · bad by date · 2 dated, next 2026-12-11');
+});
+
 test('targetRows: no targets key, missing payload, or unknown id gives no row and no throw', () => {
   assert.deepEqual(M.targetRows(null), []);
   assert.deepEqual(M.targetRows({ forecast: { in_range: 0 }, contacts: [] }), []);
