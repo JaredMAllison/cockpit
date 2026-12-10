@@ -26,6 +26,7 @@ def test_forecast_counts_on_track_and_uncertain():
     f = build(tasks, bodies)["forecast"]
     assert (f["in_range"], f["on_track"], f["uncertain"]) == (3, 1, 1)
     assert "1 step" in f["rule"]
+    assert "today counts" in f["rule"] and "dated" in f["rule"]
 
 
 def test_far_targets_are_not_counted():

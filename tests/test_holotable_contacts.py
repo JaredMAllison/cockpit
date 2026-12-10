@@ -54,14 +54,66 @@ def test_waiting_task_past_threshold_is_hostile():
 
 
 def test_squeezed_target_is_hostile():
-    c = run(task(goal_date="2026-12-03"), "- [ ] a\n- [ ] b\n- [ ] c")
+    # due in 2 days: today, tomorrow and the due day give 3 days; 4 steps don't fit
+    c = run(task(goal_date="2026-12-03"), "- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d")
+    m = measures(c)
+    assert c["layer"] == "hostile" and m["steps_left"] == 4 and m["days_left"] == 3
+
+
+def test_today_counts_as_a_day_for_later_targets():
+    # three steps due in 2 days fit: today, tomorrow, the due day
+    assert run(task(goal_date="2026-12-03"), "- [ ] a\n- [ ] b\n- [ ] c")["layer"] != "hostile"
+    # two steps due tomorrow fit: today and tomorrow
+    assert run(task(goal_date="2026-12-02"), "- [ ] a\n- [ ] b")["layer"] != "hostile"
+
+
+def test_due_today_with_dated_steps_left_is_still_red():
+    # operator, 2026-12-10: keep the 11-28 rule; dated steps don't exempt today
+    c = run(task(goal_date="2026-12-01"), "- [ ] a (by 2026-12-01)")
+    assert c["layer"] == "hostile" and measures(c)["days_left"] == 0
+
+
+def test_dated_steps_are_scheduled_not_paced():
+    # 3 dated steps + 1 undated, due tomorrow: only the undated step is paced
+    body = ("- [ ] a (by 2026-12-02)\n- [ ] b (by 2026-12-02)\n"
+            "- [ ] c (by 2026-12-02)\n- [ ] d")
+    c = run(task(goal_date="2026-12-02"), body)
+    assert c["layer"] != "hostile"
+
+
+def test_dated_steps_reported_in_why():
+    body = "- [ ] a (by 2026-12-03)\n- [ ] b (by 2026-12-02)\n- [ ] c"
+    m = measures(run(task(goal_date="2026-12-03"), body))
+    assert m["dated_steps"] == 2 and m["next_dated"] == "2026-12-02"
+
+
+def test_dated_step_past_its_date_is_hostile():
+    c = run(task(goal_date="2026-12-10"), "- [x] a (by 2026-11-20)\n- [ ] b (by 2026-11-29)\n- [ ] c")
+    m = measures(c)
+    assert c["layer"] == "hostile" and m["dated_step_overdue_days"] == 2
+
+
+def test_done_dated_step_past_its_date_is_fine():
+    c = run(task(goal_date="2026-12-10"), "- [x] a (by 2026-11-20)\n- [ ] c")
+    assert c["layer"] != "hostile"
+
+
+def test_undated_steps_still_squeeze_alongside_dated_ones():
+    body = "- [ ] a (by 2026-12-02)\n- [ ] b\n- [ ] c\n- [ ] d"
+    c = run(task(goal_date="2026-12-02"), body)   # due tomorrow: 2 days, 3 undated steps
     m = measures(c)
     assert c["layer"] == "hostile" and m["steps_left"] == 3 and m["days_left"] == 2
 
 
+def test_bad_by_date_is_named_and_the_step_is_paced():
+    c = run(task(goal_date="2026-12-02"), "- [ ] a (by 12/02)\n- [ ] b\n- [ ] c")
+    m = measures(c)
+    assert m["invalid_by"] == "12/02" and c["layer"] == "hostile" and m["steps_left"] == 3
+
+
 def test_open_hold_counts_its_remaining_allowance_not_as_a_step():
     # spec: holds count as their days-silent allowance, not as work.
-    # 1 move + a hold silent 1 day of 7 (6 left) cannot fit in 3 days.
+    # 1 move + a hold silent 1 day of 7 (6 left) cannot fit in 4 days (today included).
     c = run(task(goal_date="2026-12-04"), "- [ ] a\n- [ ] ⏳ wait (since 2026-11-30)")
     m = measures(c)
     assert c["layer"] == "hostile" and m["steps_left"] == 1 and m["hold_days_left"] == 6

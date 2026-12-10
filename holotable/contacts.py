@@ -8,8 +8,10 @@ Layer rule, first match wins:
   derelict   overdue by more than derelict_days: a stale date, not a live
              fire. Quiet, counted in flotsam, still selectable.
   hostile    overdue; a hold silent past its chase days; a waiting task
-             silent past chase days; or a scanned target in the ring whose
-             move-steps left don't fit the days left at the assumed pace
+             silent past chase days; a dated step past its date; or a scanned
+             target in the ring whose undated move-steps left don't fit the
+             days left at the assumed pace (today counts for later targets;
+             a target due today with any move-step left is hostile)
   move       scanned, has a next move-step, and in the ring or a P1 project
   blip       unscanned and in the ring
   body       has a valid goal_date, or recurs
@@ -68,6 +70,26 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         hostile = True
         why.append(_why("overdue_days", (today - goal).days, "goal_date"))
 
+    # Dated steps, `(by YYYY-MM-DD)`, are scheduled: the operator has committed
+    # to their day, so they leave the pace count. They turn hostile only when
+    # their date passes undone. Undated steps are paced. A bad date is named
+    # and the step falls back to being paced.
+    dated, undated = [], []
+    for s in undone_moves:
+        if s.get("by"):
+            dated.append(s)
+        else:
+            if s.get("by_raw"):
+                why.append(_why("invalid_by", s["by_raw"], f"step: {s['text']}"))
+            undated.append(s)
+    if dated:
+        nxt = min(s["by"] for s in dated)
+        why.append(_why("dated_steps", len(dated), "route checklist"))
+        why.append(_why("next_dated", nxt.isoformat(), "step anchor"))
+        if nxt < today:
+            hostile = True
+            why.append(_why("dated_step_overdue_days", (today - nxt).days, "step anchor"))
+
     hold_days_left = 0  # spec: open holds count as their remaining allowance, not as work
     for s in steps:
         if s["type"] != "hold" or s["done"]:
@@ -97,13 +119,21 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
             why.append(_why("waiting_days", (today - since).days, "waiting_since"))
 
     if scanned and in_ring and goal and goal >= today:
-        need = math.ceil(len(undone_moves) / cfg["pace"]) + hold_days_left
-        if need > trajectory["days_out"]:
+        if trajectory["days_out"] == 0:
+            # Due today with any move-step left, dated or not, is red
+            # (operator, 2026-11-28: "Yes it does count as red"; kept 2026-12-10).
+            days_left, counted, source = 0, undone_moves, "route checklist"
+            need = len(counted) + hold_days_left
+        else:
+            # Later targets: today counts as a working day (operator, 2026-12-10).
+            days_left, counted, source = trajectory["days_out"] + 1, undated, "route checklist (undated)"
+            need = math.ceil(len(counted) / cfg["pace"]) + hold_days_left
+        if need > days_left:
             hostile = True
-            why.append(_why("steps_left", len(undone_moves), "route checklist"))
+            why.append(_why("steps_left", len(counted), source))
             if hold_days_left:
                 why.append(_why("hold_days_left", hold_days_left, "open holds' remaining allowance"))
-            why.append(_why("days_left", trajectory["days_out"], "goal_date"))
+            why.append(_why("days_left", days_left, "goal_date" if days_left == 0 else "goal_date, today included"))
 
     priority = _priority(task.get("project"), projects)
     if goal and (today - goal).days > cfg["derelict_days"]:
