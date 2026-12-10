@@ -125,3 +125,14 @@ def test_forecast_targets_agree_with_counts_and_exclude_non_targets():
     assert statuses.count("on") == f["on_track"]
     assert statuses.count("uncertain") == f["uncertain"]
     assert {t["id"] for t in f["targets"]} == {"a", "b", "c"}
+
+
+def test_payload_with_dated_steps_serializes_to_json():
+    # A dated step must reach the screen as text, like a hold's since date.
+    import json
+    tasks = [row("dated", goal_date="2026-12-05")]
+    bodies = {"Tasks/dated": "- [ ] a (by 2026-12-03)\n- [ ] ⏳ w (since 2026-12-01)"}
+    payload = build(tasks, bodies)
+    json.dumps(payload)   # raises if any date object is left in
+    (contact,) = [c for c in payload["contacts"] if c["id"] == "Tasks/dated"]
+    assert contact["route"][0]["by"] == "2026-12-03"
