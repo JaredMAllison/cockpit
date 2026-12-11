@@ -210,7 +210,7 @@ VIEW_MAX_BYTES = 4096
 # board is reached only behind the cockpit's front (spec 2026-12-11-photo-board-design.md).
 PHOTO_BOARD_URL = os.environ.get("PHOTO_BOARD_URL", "").rstrip("/")
 PHOTO_DRAFT_MAX = 8192
-PHOTO_FILE_MAX = 200 * 1024 * 1024
+PHOTO_FILE_MAX = 50 * 1024 * 1024   # the cockpit serves one request at a time: keep transfers short
 
 
 def _photo_proxy(path_qs: str, body: bytes | None = None):
@@ -220,11 +220,17 @@ def _photo_proxy(path_qs: str, body: bytes | None = None):
     req = urllib.request.Request(PHOTO_BOARD_URL + path_qs, data=body,
                                  headers={"Content-Type": "application/json"} if body is not None else {})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.status, r.headers.get("Content-Type", "application/octet-stream"), r.read(PHOTO_FILE_MAX + 1)
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("Content-Type", "text/plain"), e.read(65536)
-    except (urllib.error.URLError, OSError, ValueError):
+    except TimeoutError:
+        return 504, "application/json", b'{"error": "photo board too slow to answer"}'
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError):
+            return 504, "application/json", b'{"error": "photo board too slow to answer"}'
+        return 503, "application/json", b'{"error": "photo board not running"}'
+    except (OSError, ValueError):
         return 503, "application/json", b'{"error": "photo board not running"}'
 
 

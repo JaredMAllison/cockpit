@@ -60,6 +60,7 @@
 <script>
 (function () {
   const PAGE = 48;
+  const ROOT = '/';   // no folder id starts with '/', so it can't collide
   const ACTIONS = [['keep', 'KEEP'], ['delete', 'DELETE'], ['marlin', 'MOVE TO MARLIN'], ['tori', "TORI'S"]];
   const $ = (id) => document.getElementById(id);
   let items = [], drafts = {}, page = 0;
@@ -76,7 +77,8 @@
   function shown() {
     const f = $('folder').value, s = $('show').value;
     return items.filter(it => {
-      if (f && it.folder !== f && !it.folder.startsWith(f + '/')) return false;
+      // ROOT is the drive's own top level; '' means every folder.
+      if (f === ROOT ? it.folder !== '' : (f && it.folder !== f && !it.folder.startsWith(f + '/'))) return false;
       const d = drafts[it.id] || {};
       if (s === 'undecided') return !d.action;
       if (s === 'noted') return !!d.note;
@@ -86,7 +88,8 @@
 
   function counts() {
     const c = { keep: 0, delete: 0, marlin: 0, tori: 0 };
-    Object.values(drafts).forEach(d => { if (d.action in c) c[d.action]++; });
+    // Only photos on the drive now: drafts for files moved or deleted since don't count.
+    items.forEach(it => { const d = drafts[it.id]; if (d && d.action in c) c[d.action]++; });
     const decided = c.keep + c.delete + c.marlin + c.tori;
     $('counts').textContent = `${items.length} photos · ${items.length - decided} undecided · keep ${c.keep} · delete ${c.delete} · Marlin ${c.marlin} · Tori ${c.tori}`;
   }
@@ -125,7 +128,12 @@
     ACTIONS.forEach(([a, label]) => {
       const b = el('button', { textContent: label });
       b.dataset.a = a;
-      b.addEventListener('click', async () => { const r = await save(it.id, { action: a }, status); if (r) paint(r.action); });
+      // Send the state wanted, never a toggle: lit means clear it, unlit means set it.
+      b.addEventListener('click', async () => {
+        const lit = b.classList.contains('on');
+        const r = await save(it.id, { action: lit ? null : a }, status);
+        if (r) paint(r.action);
+      });
       acts.append(b);
     });
     paint(d.action);
@@ -140,7 +148,11 @@
     const list = shown();
     const pages = Math.max(1, Math.ceil(list.length / PAGE));
     page = Math.min(page, pages - 1);
-    $('grid').replaceChildren(...list.slice(page * PAGE, (page + 1) * PAGE).map(card));
+    $('grid').replaceChildren(...list.slice(page * PAGE, (page + 1) * PAGE).map(it => {
+      try { return card(it); }   // one odd file never stops the page drawing
+      catch (e) { return el('div', { className: 'card' }, [el('div', { className: 'path', textContent: it.path }),
+                                                          el('div', { className: 'noprev', textContent: 'could not show this file' })]); }
+    }));
     $('page').textContent = `page ${page + 1} of ${pages} (${list.length} shown)`;
     $('prev').disabled = page === 0;
     $('next').disabled = page >= pages - 1;
@@ -159,10 +171,13 @@
       const folders = [...new Set(items.map(i => i.folder))].sort();
       const keep = $('folder').value;
       $('folder').replaceChildren(el('option', { value: '', textContent: 'all folders' }),
-        ...folders.map(f => el('option', { value: f, textContent: f || '(drive root)' })));
-      if (folders.includes(keep)) $('folder').value = keep;
-      $('msg').textContent = items.length ? '' : 'No photos found on this drive.';
+        ...folders.map(f => el('option', { value: f || ROOT, textContent: f || '(drive root)' })));
+      if (keep === ROOT ? folders.includes('') : folders.includes(keep)) $('folder').value = keep;
+      // A big drive is scanned in the background: show what's found so far and look again.
+      $('msg').textContent = d.scanning ? `still reading the drive… ${items.length} found so far`
+                                        : (items.length ? '' : 'No photos found on this drive.');
       render();
+      if (d.scanning) setTimeout(() => load(false), 3000);
     } catch (e) {
       $('msg').textContent = 'Photo board: ' + e.message + '. It runs only while a drive is being sorted.';
     }

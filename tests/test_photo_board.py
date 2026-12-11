@@ -44,20 +44,58 @@ def test_resolve_accepts_a_photo(drive):
     assert resolve(drive, "Pictures/2020/beach.JPG") == (drive / "Pictures/2020/beach.JPG").resolve()
 
 
-def test_drafts_toggle_note_and_persist(tmp_path):
+def test_drafts_set_exact_state_and_persist(tmp_path):
     p = tmp_path / "d" / "SER1.json"
     d = Drafts(p)
-    assert d.set("a.jpg", "keep", None) == {"action": "keep"}
-    assert d.set("a.jpg", None, "Mum's birthday") == {"action": "keep", "note": "Mum's birthday"}
-    assert d.set("a.jpg", "keep", None) == {"note": "Mum's birthday"}  # same button again clears
-    assert d.set("a.jpg", None, "  ") == {}
+    assert d.set("a.jpg", action="keep") == {"action": "keep"}
+    assert d.set("a.jpg", action="keep") == {"action": "keep"}  # never a toggle
+    assert d.set("a.jpg", note="Mum's birthday") == {"action": "keep", "note": "Mum's birthday"}
+    assert d.set("a.jpg", action=None) == {"note": "Mum's birthday"}
+    assert d.set("a.jpg", note="  ") == {}
     assert "a.jpg" not in Drafts(p).data
-    d.set("b.jpg", "tori", None)
+    d.set("b.jpg", action="tori")
     assert Drafts(p).data == {"b.jpg": {"action": "tori"}}
     with pytest.raises(ValueError):
-        d.set("b.jpg", "burn", None)
+        d.set("b.jpg", action="burn")
     with pytest.raises(ValueError):
-        d.set("b.jpg", None, "x" * 3000)
+        d.set("b.jpg", note="x" * 3000)
+
+
+def test_a_failed_write_changes_nothing(tmp_path, monkeypatch):
+    p = tmp_path / "d" / "SER1.json"
+    d = Drafts(p)
+    d.set("a.jpg", action="keep")
+
+    def boom(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr("photo_board.board.os.replace", boom)
+    with pytest.raises(OSError):
+        d.set("a.jpg", action="delete")
+    assert d.data == {"a.jpg": {"action": "keep"}}
+    assert [x.name for x in p.parent.iterdir()] == ["SER1.json"]  # no temp file left
+
+
+def test_drafts_key_never_shared_between_unknown_drives(tmp_path):
+    from photo_board.board import drafts_key
+    assert drafts_key({"serial": "AB 12"}, tmp_path, True) == "AB_12"
+    assert drafts_key({"serial": None, "uuid": "1234-ABCD"}, tmp_path, True) == "fs-1234-ABCD"
+    assert drafts_key({"serial": None, "uuid": None}, tmp_path, True) is None
+    assert drafts_key({"serial": "S"}, tmp_path / "Pics", False) == "S-Pics"
+
+
+def test_non_utf8_names_get_a_safe_id_that_resolves(tmp_path):
+    import os
+    root = tmp_path / "drive"
+    root.mkdir()
+    raw = os.fsencode(str(root)) + b"/caf\xe9.jpg"
+    with open(raw, "wb") as f:
+        f.write(b"jpeg")
+    (item,) = scan(root)
+    assert item["id"].startswith("b64:")
+    item["id"].encode("utf-8")           # safe for a URL
+    assert "\\xe9" in item["path"]     # shown, not a lone surrogate
+    assert resolve(root, item["id"]) is not None
+    assert resolve(root, "b64:!!notbase64") is None
 
 
 @pytest.fixture
@@ -93,7 +131,10 @@ def test_routes(server):
     assert code == 200 and ctype == "image/jpeg" and img == b"\xff\xd8jpeg"
     assert _post(url + "/api/photos/draft", {"id": "Pictures/cat.heic", "action": "marlin", "note": "scan"}) == (
         200, {"id": "Pictures/cat.heic", "draft": {"action": "marlin", "note": "scan"}})
-    assert drafts.data["Pictures/cat.heic"]["action"] == "marlin"
+    assert _post(url + "/api/photos/draft", {"id": "Pictures/cat.heic", "action": None}) == (
+        200, {"id": "Pictures/cat.heic", "draft": {"note": "scan"}})
+    assert "action" not in drafts.data["Pictures/cat.heic"]
+    assert d["scanning"] is False
 
 
 @pytest.mark.parametrize("bad", ["/api/photos/file?id=../outside.jpg", "/api/photos/file?id=link.jpg", "/nope"])

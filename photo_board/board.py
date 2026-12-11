@@ -18,6 +18,7 @@ Usage: python3 board.py --root /run/media/deck/<label> [--bind 10.77.0.1] [--por
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import subprocess
@@ -46,6 +47,30 @@ NOTE_MAX = 2000
 BODY_MAX = 8192
 
 
+def _id_for(rel: str) -> str:
+    """A URL-safe id. Names that aren't valid UTF-8 (old FAT/exFAT drives) carry
+    lone surrogates from os.walk; those get a b64: id that round-trips the bytes."""
+    try:
+        rel.encode("utf-8")
+        return rel
+    except UnicodeEncodeError:
+        return "b64:" + base64.urlsafe_b64encode(os.fsencode(rel)).decode("ascii")
+
+
+def _shown(text: str) -> str:
+    """Display form: undecodable bytes become \\xNN, never a lone surrogate."""
+    return os.fsencode(text).decode("utf-8", "backslashreplace")
+
+
+def _rel_of(photo_id: str):
+    if photo_id.startswith("b64:"):
+        try:
+            return os.fsdecode(base64.urlsafe_b64decode(photo_id[4:].encode("ascii")))
+        except (ValueError, UnicodeError):
+            return None
+    return photo_id
+
+
 def scan(root: Path, skip=SKIP_DIRS) -> list[dict]:
     """Every photo under root by extension, sorted by path. Symlinks not followed."""
     out = []
@@ -63,7 +88,7 @@ def scan(root: Path, skip=SKIP_DIRS) -> list[dict]:
             if not p.is_file() or p.is_symlink():
                 continue
             rel = p.relative_to(root).as_posix()
-            out.append({"id": rel, "path": str(p), "folder": rel.rpartition("/")[0],
+            out.append({"id": _id_for(rel), "path": _shown(str(p)), "folder": _shown(rel.rpartition("/")[0]),
                         "size": st.st_size, "mtime": int(st.st_mtime), "viewable": ext in VIEWABLE})
     out.sort(key=lambda x: x["id"].lower())
     return out
@@ -72,15 +97,16 @@ def scan(root: Path, skip=SKIP_DIRS) -> list[dict]:
 def resolve(root: Path, photo_id: str):
     """The file for an id, or None: must sit inside root, be a regular file with
     a photo extension, and not be reached through a symlink."""
-    if not photo_id or "\x00" in photo_id:
+    rel = _rel_of(photo_id) if isinstance(photo_id, str) else None
+    if not rel or "\x00" in rel:
         return None
     base = root.resolve()
     try:
-        real = (base / photo_id).resolve(strict=True)
+        real = (base / rel).resolve(strict=True)
     except (OSError, RuntimeError, ValueError):
         return None
     # The resolved path must be the literal one: no "..", no symlink anywhere on the way.
-    if real != base / photo_id or not real.is_relative_to(base):
+    if real != base / rel or not real.is_relative_to(base):
         return None
     if real.suffix.lower() not in EXTENSIONS or not real.is_file():
         return None
@@ -100,47 +126,62 @@ class Drafts:
         except (OSError, ValueError):
             self.data = {}
 
-    def set(self, photo_id: str, action, note) -> dict:
-        if action is not None and action not in ACTIONS:
+    UNSET = object()
+
+    def set(self, photo_id: str, action=UNSET, note=UNSET) -> dict:
+        """Set the stated fields to exactly these values: action None clears it,
+        note "" clears it. Never a toggle, so a screen showing old state can't
+        undo another screen's choice. Saved to disk before memory changes."""
+        if action is not Drafts.UNSET and action is not None and action not in ACTIONS:
             raise ValueError("unknown action")
-        if note is not None and (not isinstance(note, str) or len(note) > NOTE_MAX):
+        if note is not Drafts.UNSET and (not isinstance(note, str) or len(note) > NOTE_MAX):
             raise ValueError("bad note")
         with self.lock:
             entry = dict(self.data.get(photo_id, {}))
-            if action is not None:
-                if action == entry.get("action"):
-                    entry.pop("action", None)  # pressing the lit button again clears it
+            if action is not Drafts.UNSET:
+                if action is None:
+                    entry.pop("action", None)
                 else:
                     entry["action"] = action
-            if note is not None:
+            if note is not Drafts.UNSET:
                 if note.strip():
                     entry["note"] = note
                 else:
                     entry.pop("note", None)
+            new = dict(self.data)
             if entry:
-                self.data[photo_id] = entry
+                new[photo_id] = entry
             else:
-                self.data.pop(photo_id, None)
+                new.pop(photo_id, None)
             self.path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".drafts-")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=1, sort_keys=True)
-            os.replace(tmp, self.path)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(new, f, indent=1, sort_keys=True)
+                os.replace(tmp, self.path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+            self.data = new
             return entry
 
 
 def drive_identity(root: Path) -> dict:
     """Serial and label of the device mounted at root (lsblk), best effort."""
-    ident = {"mount": str(root), "serial": None, "label": None, "source": None}
+    ident = {"mount": str(root), "serial": None, "label": None, "uuid": None, "source": None}
     try:
         src = subprocess.run(["findmnt", "-no", "SOURCE", "--target", str(root)],
                              capture_output=True, text=True, timeout=5).stdout.strip()
         ident["source"] = src or None
         if src:
-            info = json.loads(subprocess.run(["lsblk", "-J", "-s", "-o", "NAME,SERIAL,LABEL", src],
+            info = json.loads(subprocess.run(["lsblk", "-J", "-s", "-o", "NAME,SERIAL,LABEL,UUID", src],
                                              capture_output=True, text=True, timeout=5).stdout)
             dev = info["blockdevices"][0]
             ident["label"] = dev.get("label")
+            ident["uuid"] = dev.get("uuid")
             stack = [dev]
             while stack:
                 d = stack.pop()
@@ -153,8 +194,48 @@ def drive_identity(root: Path) -> dict:
     return ident
 
 
-def make_handler(root: Path, drafts: Drafts, ident: dict):
-    cache = {"items": None}
+def drafts_key(ident: dict, root: Path, is_mount: bool) -> str | None:
+    """Which drafts file a drive uses: its serial, else its filesystem UUID.
+    None if neither is known: the board refuses to start rather than share a
+    drafts file between drives (camera ids like DCIM/100CANON/IMG_0001.JPG
+    repeat across cards). A folder that isn't the mount point adds its name."""
+    def clean(t):
+        return "".join(c if c.isalnum() or c in "-_" else "_" for c in t)
+    if ident.get("serial"):
+        key = clean(ident["serial"])
+    elif ident.get("uuid"):
+        key = "fs-" + clean(ident["uuid"])
+    else:
+        return None
+    return key if is_mount else key + "-" + clean(root.name)
+
+
+class Scanner:
+    """Scans in the background, so a big drive never makes a request wait."""
+
+    def __init__(self, root: Path):
+        self.root, self.items, self.scanning, self.lock = root, [], False, threading.Lock()
+
+    def start(self):
+        with self.lock:
+            if self.scanning:
+                return
+            self.scanning = True
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        try:
+            items = scan(self.root)
+        except OSError:
+            items = self.items
+        with self.lock:
+            self.items, self.scanning = items, False
+
+
+def make_handler(root: Path, drafts: Drafts, ident: dict, scanner: "Scanner | None" = None):
+    if scanner is None:
+        scanner = Scanner(root)
+        scanner.items = scan(root)
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
@@ -177,9 +258,10 @@ def make_handler(root: Path, drafts: Drafts, ident: dict):
             u = urlsplit(self.path)
             q = parse_qs(u.query)
             if u.path == "/api/photos":
-                if cache["items"] is None or q.get("rescan"):
-                    cache["items"] = scan(root)
-                self._json(200, {"drive": ident, "items": cache["items"], "drafts": drafts.data})
+                if q.get("rescan"):
+                    scanner.start()
+                self._json(200, {"drive": ident, "scanning": scanner.scanning, "items": scanner.items,
+                                 "drafts": drafts.data})
                 return
             if u.path == "/api/photos/file":
                 p = resolve(root, (q.get("id") or [""])[0])
@@ -211,9 +293,13 @@ def make_handler(root: Path, drafts: Drafts, ident: dict):
                 pid = data.get("id")
                 if not isinstance(pid, str) or resolve(root, pid) is None:
                     raise ValueError("unknown photo")
-                entry = drafts.set(pid, data.get("action"), data.get("note"))
+                kw = {k: data[k] for k in ("action", "note") if k in data}
+                entry = drafts.set(pid, **kw)
             except (ValueError, AttributeError) as e:
                 self._json(400, {"error": str(e)})
+                return
+            except OSError as e:
+                self._json(500, {"error": f"could not save the draft: {e.strerror or e}"})
                 return
             self._json(200, {"id": pid, "draft": entry})
 
@@ -233,14 +319,14 @@ def main(argv=None) -> int:
         print(f"not a directory: {root}", file=sys.stderr)
         return 2
     ident = drive_identity(root)
-    # A whole drive is keyed by its serial, so its drafts follow it to any mount
-    # point. A folder that isn't a mount point adds its own name, so two folders
-    # on one disk never share a drafts file.
-    key = ident["serial"] or "unknown"
-    if not os.path.ismount(root):
-        key += "-" + "".join(c if c.isalnum() or c in "-_" else "_" for c in root.name)
+    key = drafts_key(ident, root, os.path.ismount(root))
+    if key is None:
+        print(f"no serial or filesystem UUID for {root}: refusing to share a drafts file", file=sys.stderr)
+        return 2
     drafts = Drafts(a.drafts_dir / f"{key}.json")
-    srv = ThreadingHTTPServer((a.bind, a.port), make_handler(root, drafts, ident))
+    scanner = Scanner(root)
+    scanner.start()
+    srv = ThreadingHTTPServer((a.bind, a.port), make_handler(root, drafts, ident, scanner))
     print(f"photo board: {root} (serial {ident['serial']}) on {a.bind}:{a.port}; drafts {drafts.path}", flush=True)
     srv.serve_forever()
     return 0

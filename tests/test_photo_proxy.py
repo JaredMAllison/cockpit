@@ -61,3 +61,9 @@ def test_draft_post_needs_json_and_a_small_body(cockpit_url):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req)
     assert e.value.code == 415
+
+
+def test_a_slow_board_is_504_not_not_running(tmp_path, monkeypatch, cockpit_url):
+    monkeypatch.setattr(cockpit.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(TimeoutError()))
+    code, _, body = cockpit._photo_proxy("/api/photos")
+    assert code == 504 and b"too slow" in body
