@@ -177,3 +177,20 @@ test('spellbookUrl ignores a path that would leave this origin', () => {
   assert.equal(spellbookUrl(7682, 'https://evil.example/'), 'http://localhost:7682');
   assert.equal(spellbookUrl(null, 'spellbook/'), null);
 });
+
+// The Reader's vault browser: a page of the Reader with a fixed id that no
+// note can have, so the trail and BACK work as they do for notes.
+test('browseVault: shows the browser in the hero and BACK returns to the note', () => {
+  const W2 = require('../holotable-ui/windows.js');
+  let s = W2.windowsReducer(W2.initialWindows(), { type: 'openReader', noteId: 'Tasks/a' });
+  s = W2.windowsReducer(s, { type: 'browseVault' });
+  assert.equal(s.hero, 'reader');
+  assert.equal(s.readerNote, W2.BROWSE);
+  s = W2.windowsReducer(s, { type: 'followLink', noteId: 'Tasks/b' });
+  assert.equal(s.readerNote, 'Tasks/b');
+  s = W2.windowsReducer(s, { type: 'readerBack' });
+  assert.equal(s.readerNote, W2.BROWSE);
+  s = W2.windowsReducer(s, { type: 'readerBack' });
+  assert.equal(s.readerNote, 'Tasks/a');
+  assert.ok(W2.BROWSE.startsWith('#'));
+});

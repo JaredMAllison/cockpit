@@ -25,6 +25,8 @@ from holotable.assemble import build_holotable
 from holotable.links import build_link_index, load_notes
 from holotable.search import search as holotable_search
 from holotable.view import clean_view
+from holotable.inbox_feed import build_feed, mark_seen
+from holotable.vault_tree import build_tree, resolver as vault_resolver
 from urllib.parse import parse_qs, unquote
 
 mimetypes.add_type("text/javascript", ".jsx")
@@ -481,6 +483,17 @@ class CockpitHandler(BaseHTTPRequestHandler):
             self._respond(code, body, ctype)
             return
 
+        # Inbox notification (cockpit feed): entries newest first, with how
+        # many arrived since the operator last looked.
+        if rel == "api/inbox":
+            code, ctype, body = _json(build_feed(VAULT / "Inbox.md", _inbox_seen_path(), vault_resolver(VAULT)))
+            self._respond(code, body, ctype)
+            return
+        # The Reader's browser: folders of notes (no Private, dot or backup folders).
+        if rel == "api/vault/tree":
+            code, ctype, body = _json(build_tree(VAULT))
+            self._respond(code, body, ctype)
+            return
         if rel.startswith("api/vault/read/"):
             note_path = unquote(rel[len("api/vault/read/"):])  # ids carry spaces and em dashes
             try:
@@ -563,6 +576,17 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 code, ctype, body = _json({"ok": True})
             self._respond(code, body, ctype)
 
+        elif path == "/api/inbox/seen":
+            try:
+                through = mark_seen(_inbox_seen_path(), data.get("through") if isinstance(data, dict) else None)
+            except ValueError as e:
+                code, ctype, body = _json({"error": str(e)}, 400)
+            except OSError as e:
+                code, ctype, body = _json({"error": str(e)}, 500)
+            else:
+                code, ctype, body = _json({"seen_through": through})
+            self._respond(code, body, ctype)
+
         elif path == "/api/vault/write":
             rel = data.get("path", "")
             content = data.get("content", "")
@@ -606,6 +630,12 @@ class CockpitHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         pass
+
+
+def _inbox_seen_path() -> Path:
+    # Tool state, not vault content: the vault's git-ignored .lmf/ (never served:
+    # dot segments 404). One mark per operator, shared by all their screens.
+    return VAULT / ".lmf" / "cockpit" / f"inbox-seen-{OPERATOR_NAME}.json"
 
 
 class ViewOnlyHandler(BaseHTTPRequestHandler):
