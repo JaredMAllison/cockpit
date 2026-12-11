@@ -52,7 +52,7 @@
     for (const p of Array.isArray(payloadProjects) ? payloadProjects : []) {
       if (!p || !p.name || rows.has(String(p.name))) continue;
       const key = String(p.name);
-      rows.set(key, { key, label: String(p.title || key), p1: p.p1 === true, live: 0, total: 0 });
+      rows.set(key, { key, label: String(p.title || key), p1: p.p1 === true, sector: p.sector || null, live: 0, total: 0 });
     }
     const names = resolver([...rows.values()].map(r => [r.key, r.label]));
     for (const c of contacts || []) {
@@ -104,12 +104,65 @@
   const marked = (r, focus) => r.key !== NO_PROJECT && (r.p1 || focus.projects[r.key] === true);
   function slotAnchors(rows) {
     const ang = (k) => M().seededAngle('project:' + k);
-    const keys = rows.filter(r => r.key !== NO_PROJECT && r.p1).map(r => r.key)
-      .sort((a, b) => ang(a) - ang(b) || (a < b ? -1 : a > b ? 1 : 0));
-    return Object.fromEntries(keys.map((k, i) => {
-      const t = (i / keys.length) * 2 * Math.PI;
-      return [k, { x: M().ORBIT * Math.cos(t), y: M().ORBIT * Math.sin(t) }];
-    }));
+    const byHash = (a, b) => ang(a) - ang(b) || (a < b ? -1 : a > b ? 1 : 0);
+    const p1 = rows.filter(r => r.key !== NO_PROJECT && r.p1);
+    const at = (t) => ({ x: M().ORBIT * Math.cos(t), y: M().ORBIT * Math.sin(t) });
+    if (!sectored(rows)) {
+      const keys = p1.map(r => r.key).sort(byHash);
+      return Object.fromEntries(keys.map((k, i) => [k, at((i / keys.length) * 2 * Math.PI)]));
+    }
+    // Sectors (marlin-adr-085): each P1 is spaced evenly, clockwise, inside
+    // its own sector's arc. A P1 with no sector keeps its hashed angle.
+    const out = {};
+    for (const s of M().SECTORS) {
+      const { center, half } = M().sectorArc(s);
+      const keys = p1.filter(r => r.sector === s).map(r => r.key).sort(byHash);
+      keys.forEach((k, i) => { out[k] = at(center + half - ((i + 0.5) / keys.length) * 2 * half); });
+    }
+    for (const r of p1) if (!out[r.key]) out[r.key] = at(ang(r.key));
+    return out;
+  }
+
+  const sectored = (rows) => rows.some(r => M().sectorArc(r.sector));
+
+  // An inner project's starting spot: its hashed angle folded into its
+  // sector's arc (kept off the edges), or its plain hashed spot.
+  function innerStart(row) {
+    const arc = M().sectorArc(row.sector);
+    if (!arc) return M().projectAnchor(row.key);
+    const frac = M().seededAngle('project:' + row.key) / (2 * Math.PI);
+    const t = arc.center + arc.half * 0.8 * (2 * frac - 1);
+    return { x: M().HASH_ORBIT * Math.cos(t), y: M().HASH_ORBIT * Math.sin(t) };
+  }
+
+  // Pull a point back inside its sector's arc (same radius), if spreading
+  // pushed it over an edge.
+  function clampToArc(p, sector) {
+    const arc = M().sectorArc(sector);
+    if (!arc) return p;
+    let d = Math.atan2(p.y, p.x) - arc.center;
+    while (d > Math.PI) d -= 2 * Math.PI;
+    while (d < -Math.PI) d += 2 * Math.PI;
+    const lim = arc.half * 0.95;
+    if (Math.abs(d) <= lim) return p;
+    const r = Math.hypot(p.x, p.y), t = arc.center + Math.sign(d) * lim;
+    return { ...p, x: r * Math.cos(t), y: r * Math.sin(t) };
+  }
+
+  // The sector guides: a faint divider on each boundary and each sector's
+  // name outside the drift band. None when no project has a sector.
+  const SECTOR_RIM = [0.2, 1.3], SECTOR_NAME_R = 1.4;
+  function sectorGuides(rows) {
+    if (!sectored(rows)) return null;
+    const dividers = [], labels = [];
+    for (const s of M().SECTORS) {
+      const { center, half } = M().sectorArc(s);
+      const b = center + half;
+      dividers.push({ x1: SECTOR_RIM[0] * Math.cos(b), y1: SECTOR_RIM[0] * Math.sin(b),
+                      x2: SECTOR_RIM[1] * Math.cos(b), y2: SECTOR_RIM[1] * Math.sin(b) });
+      labels.push({ key: s, label: M().SECTOR_LABEL[s], x: SECTOR_NAME_R * Math.cos(center), y: SECTOR_NAME_R * Math.sin(center) });
+    }
+    return { dividers, labels };
   }
 
   // The Battle plan: contacts keyed to their row (so a cluster and its marker
@@ -146,8 +199,12 @@
       if (r.key === NO_PROJECT || anchors[r.key]) continue;
       if (projectVisible(r, unfocused) || marked(r, unfocused)) inner.add(r.key);
     }
-    const spread = M().separate([...inner].sort().map(k => ({ id: k, ...M().projectAnchor(k) })), PROJECT_GAP, { band: INNER_BAND });
-    for (const p of spread) anchors[p.id] = { x: p.x, y: p.y };
+    const rowOf = new Map(rows.map(r => [r.key, r]));
+    const spread = M().separate([...inner].sort().map(k => ({ id: k, ...innerStart(rowOf.get(k)) })), PROJECT_GAP, { band: INNER_BAND });
+    for (const p of spread) {
+      const q = clampToArc(p, rowOf.get(p.id).sector);
+      anchors[p.id] = { x: q.x, y: q.y };
+    }
     // A selected contact kept from a hidden project with no slot has no
     // cluster to sit in; at its hashed spot it would read as part of whatever
     // cluster is there. It goes to the empty centre, under its project's name.
@@ -169,7 +226,7 @@
       // the focused project keeps its name there (operator, 2026-12-01).
       keepInTile: !!(focused && focus.focus === r.key),
     }));
-    return { contacts: out, markers, anchors, focusKey: focused ? focus.focus : null };
+    return { contacts: out, markers, anchors, sectors: sectorGuides(rows), focusKey: focused ? focus.focus : null };
   }
 
   // The Engagement map filters by layer only: it is time across everything,

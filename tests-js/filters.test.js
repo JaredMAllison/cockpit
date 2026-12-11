@@ -351,3 +351,62 @@ test('search hits stay on both maps, marked, whatever the filters say', () => {
   // No search: unchanged.
   assert.equal(F.battleView(CONTACTS, rows, F.emptyFocus(), null).contacts.some(c => c.id === 'Tasks/w1'), false);
 });
+
+// marlin-adr-085: sectors. Five equal arcs, Work centred at the top, then
+// clockwise Build, Self-work, Home, Play. Invented data only.
+const M = require('../holotable-ui/model.js');
+global.Holo = M;
+const angleOf = (p) => Math.atan2(p.y, p.x);
+const inArc = (p, sector) => {
+  const { center, half } = M.sectorArc(sector);
+  let d = angleOf(p) - center;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d) <= half + 1e-9;
+};
+const SECTORED = [
+  { name: 'garden', title: 'Garden', priority: 1, status: 'active', p1: true, sector: 'play' },
+  { name: 'paperwork', title: 'Paperwork', priority: 1, status: 'active', p1: true, sector: 'work' },
+  { name: 'ledger', title: 'Ledger', priority: 1, status: 'active', p1: true, sector: 'work' },
+  { name: 'workshop', title: 'Workshop', priority: 2, status: 'active', p1: false, sector: 'build' },
+];
+const SC = [...CONTACTS, c('Tasks/l1', 'move', 'ledger')];
+
+test('sectorArc: five equal arcs, work at the top, clockwise', () => {
+  assert.deepEqual(M.SECTORS, ['work', 'build', 'self', 'home', 'play']);
+  const w = M.sectorArc('work'), b = M.sectorArc('build');
+  assert.ok(Math.abs(w.center - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(w.half - Math.PI / 5) < 1e-9);
+  assert.ok(Math.abs((w.center - b.center) - 2 * Math.PI / 5) < 1e-9);   // clockwise
+  assert.equal(M.sectorArc('chores'), null);
+});
+
+test('projectRows: carry the sector', () => {
+  const by = Object.fromEntries(F.projectRows(SECTORED, SC).map(r => [r.key, r]));
+  assert.equal(by.garden.sector, 'play');
+  assert.equal(by.workshop.sector, 'build');
+});
+
+test('battleView: every slotted and shown project sits inside its sector arc', () => {
+  const rows = F.projectRows(SECTORED, SC);
+  const v = F.battleView(SC, rows, F.emptyFocus(), null);
+  for (const p of SECTORED) {
+    if (v.anchors[p.name]) assert.ok(inArc(v.anchors[p.name], p.sector), p.name);
+  }
+  assert.ok(v.anchors.garden && v.anchors.paperwork && v.anchors.ledger);
+});
+
+test('battleView: two P1s in one sector are spaced apart inside it', () => {
+  const v = F.battleView(SC, F.projectRows(SECTORED, SC), F.emptyFocus(), null);
+  const a = v.anchors.paperwork, b = v.anchors.ledger;
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 0.2);
+});
+
+test('battleView: sector guides only when some project has a sector', () => {
+  const v = F.battleView(SC, F.projectRows(SECTORED, SC), F.emptyFocus(), null);
+  assert.equal(v.sectors.labels.length, 5);
+  assert.equal(v.sectors.dividers.length, 5);
+  assert.deepEqual(v.sectors.labels.map(l => l.label), ['WORK', 'BUILD', 'SELF-WORK', 'HOME', 'PLAY']);
+  const plain = F.battleView(CONTACTS, F.projectRows(PROJECTS, CONTACTS), F.emptyFocus(), null);
+  assert.equal(plain.sectors, null);
+});

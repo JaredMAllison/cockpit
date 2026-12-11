@@ -23,7 +23,7 @@ const TEXT_PX = LABEL_PX / 2;       // the visible text's height inside a label 
 const SPRITE_W = 8;                 // a label sprite is 8 heights wide (512 x 64 canvas)
 const DOT_R = 0.022;                // dot radius in world units at size 1 (dotGeo)
 const MARKER_R = 0.05;              // project marker radius in world units
-const PRIORITY = { selected: 100, project: 50, lit: 30, hostile: 20, other: 0 };
+const PRIORITY = { selected: 100, sector: 80, project: 50, lit: 30, hostile: 20, other: 0 };
 const MARKER_COLOR = '#9fd8e6';     // P1 project markers: brighter than anchor labels, not a layer colour
 const FOCUS_ZOOM = 2.5;
 
@@ -109,6 +109,19 @@ export function createScene(canvas, { onSelect, onProjectClick } = {}) {
     points = next || [];
     dots = []; pulsing = []; labels = [];
     for (const r of opts.rings || []) dynamic.add(ringLoop(r, 0x2f7f8f, 0.55));
+    // Sectors (marlin-adr-085): faint dividers and each sector's name. Names
+    // aren't project names, so a click on one does nothing.
+    if (opts.sectors) {
+      for (const d of opts.sectors.dividers) {
+        const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(d.x1, d.y1, 0), new THREE.Vector3(d.x2, d.y2, 0)]);
+        dynamic.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x2f7f8f, transparent: true, opacity: 0.35 })));
+      }
+      for (const l of opts.sectors.labels) {
+        const s = labelSprite(l.label, '#4f7f8c');
+        tagLabel(s, { wx: l.x, wy: l.y, dotR: 0, keep: true, must: true, priority: PRIORITY.sector });
+        dynamic.add(s); labels.push(s);
+      }
+    }
     for (const a of opts.anchors || []) {
       const s = labelSprite(a.name, '#7fa7b5');
       tagLabel(s, { wx: a.x, wy: a.y, dotR: 0, keep: false, must: a.name === opts.focusKey, priority: PRIORITY.project, project: a.name });

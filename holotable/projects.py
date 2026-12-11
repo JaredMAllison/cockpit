@@ -27,6 +27,15 @@ def normalize_priority(raw):
     return int(s) if s in ("1", "2", "3") else None
 
 
+# marlin-adr-085: every project sits in one sector of the Battle plan.
+SECTORS = ("work", "build", "self", "home", "play")
+
+
+def normalize_sector(raw):
+    s = str(raw or "").strip().lower()
+    return s if s in SECTORS else None
+
+
 def project_rows(projects: list[dict]) -> list[dict]:
     rows = []
     for p in projects:
@@ -38,5 +47,6 @@ def project_rows(projects: list[dict]) -> list[dict]:
         priority = normalize_priority(p.get("priority"))
         status = str(p.get("status") or "")
         rows.append({"name": slug, "title": str(p.get("title") or slug), "priority": priority,
-                     "status": status, "p1": priority == 1 and status in P1_STATUSES})
+                     "status": status, "p1": priority == 1 and status in P1_STATUSES,
+                     "sector": normalize_sector(p.get("sector"))})
     return rows
