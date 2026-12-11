@@ -4,7 +4,7 @@ Status: approved by the operator 2026-12-11 ("Yes", to the design below).
 
 ## Why
 
-Three external drives were found on 2026-12-11. The operator wants every photo
+The operator wants every photo
 on each one, found by extension, on a page reached through the Marlin VPN: each
 entry shows its absolute path and the image, has clickable choices, and a notes
 field. The photos stay on their drive; it is viewed only while plugged in.
@@ -15,8 +15,8 @@ field. The photos stay on their drive; it is viewed only while plugged in.
 - Behind the cockpit's login, on the WireGuard wall. (A password page on the
   house network was raised; the cockpit front already gives a password over TLS,
   reachable only on the tunnel, with no new port.)
-- The operator views the photos himself, Tori's folder included ("I can look at
-  the photos"). Nothing of Tori's is **moved** before she approves.
+- Files belonging to another household member are never **moved** without
+  their approval; the board only records choices.
 
 ## Design
 
