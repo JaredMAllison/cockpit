@@ -11,7 +11,7 @@ from .routes import parse_route, parse_scan_open, parse_unknowns
 
 # Mothballed = indefinitely parked, no intention to resume (marlin-adr-061).
 OFF_MAP_STATUSES = {"mothballed", "done", "cancelled"}
-LAYER_ORDER = {"hostile": 0, "move": 1, "blip": 2, "body": 3, "unplotted": 4, "derelict": 5}
+LAYER_ORDER = {"hostile": 0, "due": 1, "move": 2, "blip": 3, "body": 4, "unplotted": 5, "derelict": 6}
 
 
 def _sort_key(c):
@@ -20,7 +20,7 @@ def _sort_key(c):
 
 def build_holotable(tasks: list[dict], projects: list[dict], bodies: dict[str, str | None],
                     inbox_text: str | None, today: date, operator: str,
-                    cfg: dict | None = None) -> dict:
+                    cfg: dict | None = None, hour: int | None = None) -> dict:
     cfg = dict(DEFAULTS, **(cfg or {}))
     # Marlin's project list is checked to be a list upstream, not its elements:
     # drop non-dict elements once, at the boundary, for every consumer below.
@@ -34,7 +34,7 @@ def build_holotable(tasks: list[dict], projects: list[dict], bodies: dict[str, s
         text = body or ""
         try:
             contact = classify(task, parse_route(text), parse_unknowns(text), projects, today, cfg,
-                               scan_open=parse_scan_open(text))
+                               scan_open=parse_scan_open(text), hour=hour)
         except Exception as exc:  # one malformed row must never blank the map
             key = ext[:-3] if ext.endswith(".md") else ext
             contact = {"id": key, "kind": "task", "layer": "unplotted",

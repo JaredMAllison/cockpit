@@ -252,3 +252,14 @@ test('targetRows: missing or bad since dates read as plain words', () => {
   assert.equal(reason([{ measure: 'invalid_since', value: '2026-13-40' }]), 'bad since date');
   assert.equal(reason([{ measure: 'invalid_waiting_since', value: 'soon' }]), 'bad since date');
 });
+
+test('due: amber, labelled, live, and its reasons read plainly', () => {
+  const M = require('../holotable-ui/model.js');
+  const F = require('../holotable-ui/filters.js');
+  assert.equal(M.styleFor('due').color, '#ff9f43');
+  assert.ok(F.LIVE_LAYERS.includes('due'));
+  const rows = M.targetRows({ forecast: { targets: [{ id: 'a', status: 'on' }] }, contacts: [
+    { id: 'a', label: 'A', date: '2026-12-05', trajectory: { days_out: 4 },
+      why: [{ measure: 'dated_step_due_today', value: 1 }] }] });
+  assert.equal(rows[0].reason, 'step due today');
+});

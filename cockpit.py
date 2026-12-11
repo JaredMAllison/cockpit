@@ -190,7 +190,8 @@ def _holotable_payload() -> dict:
         bodies[key] = _read_or_none(target) if target.is_relative_to(VAULT) else None
 
     payload = build_holotable(tasks, projects_raw or [], bodies,
-                              _read_or_none(VAULT / "Inbox.md"), date.today(), OPERATOR_NAME)
+                              _read_or_none(VAULT / "Inbox.md"), date.today(), OPERATOR_NAME,
+                              hour=datetime.now().hour)
     if unreachable:
         payload["stale"] = True
         payload["stale_reason"] = "; ".join(unreachable)

@@ -15,7 +15,7 @@
   const model = (typeof module !== 'undefined' && module.exports) ? require('./model.js') : null;
   const M = () => model || root.Holo;
 
-  const LIVE_LAYERS = ['hostile', 'move', 'body', 'blip'];
+  const LIVE_LAYERS = ['hostile', 'due', 'move', 'body', 'blip'];
   const LIVE = new Set(LIVE_LAYERS);
   const BATTLE_OFF = new Set(['unplotted', 'derelict']);   // the Battle plan's quiet default
   const NO_PROJECT = '';

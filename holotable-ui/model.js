@@ -29,7 +29,7 @@
     return (fnv1a(String(id)) / 0x100000000) * TAU;
   }
 
-  const LABELLED = new Set(['hostile', 'move']);
+  const LABELLED = new Set(['hostile', 'due', 'move']);
   const INNER = 0.15, OUTER = 1.0, NODATE = 1.07, FLOTSAM = 1.15, DRIFT = 1.25;
   // Battle plan: projects orbit here; clusters spread up to 0.19 around it, so
   // the outermost contact (1.09) stays inside the unprojected drift band.
@@ -147,7 +147,7 @@
         // fire: keep it on the map, innermost. An undated move (a project's next
         // step) has no distance to plot, so it waits in a no-date band just past
         // the dated map, inside the derelicts. Other undated contacts are off.
-        if (c.layer === 'hostile') out.push(point(c, INNER, angle));
+        if (c.layer === 'hostile' || c.layer === 'due') out.push(point(c, INNER, angle));
         else if (c.layer === 'move' || c.lit) {   // a search hit always has a place
           // Unlabelled, like the derelicts: a full ring of titles at one radius
           // smears into the live labels. Selecting a dot still labels it.
@@ -209,6 +209,7 @@
 
   const PALETTE = {
     hostile:   { color: '#ff5c5c', pulse: true,  size: 1.6 },
+    due:       { color: '#ff9f43', pulse: false, size: 1.45 },   // a step dated today, before the red hour
     move:      { color: '#3fe0c5', pulse: false, size: 1.3 },
     body:      { color: '#f2c14e', pulse: false, size: 1.0 },
     blip:      { color: '#5a7a8a', pulse: false, size: 0.8 },
@@ -267,6 +268,8 @@
     hold_days_left: v => `holds need ${v}d`,
     unscanned: () => 'not broken down',
     dated_step_overdue_days: v => `dated step ${v}d over`,
+    dated_step_due_today: v => (v === 1 ? 'step due today' : `${v} steps due today`),
+    dated_step_late_today: v => `step due today, past ${v}:00`,
     invalid_by: () => 'bad by date',
     scan_open: () => 'scan open',
   };
