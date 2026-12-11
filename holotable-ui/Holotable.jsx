@@ -226,10 +226,11 @@ function BackButton({ onClick, title, style }) {
 }
 
 // The Reader: a note as text blocks. Never markup (see intel.js).
-function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs }) {
+function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse }) {
   const [state, setState] = React.useState({ text: null, error: null, links: [] });
+  const browsing = !noteId || noteId === H.BROWSE;
   React.useEffect(() => {
-    if (!noteId) return;
+    if (browsing) return;
     let alive = true;
     const url = H.noteUrl('/api/vault/read', noteId, '.md');
     if (!url) { setState({ text: null, error: 'unresolved link: no note exists yet', links: [] }); return; }
@@ -245,7 +246,7 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs }) {
   // Same text keeps the same state (no re-render); a failed re-read keeps
   // what is showing. Never back to "reading…", so the scroll stays put.
   React.useEffect(() => {
-    const url = noteId && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
+    const url = !browsing && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
     if (!url) return;
     let alive = true;
     const t = setInterval(() => {
@@ -256,10 +257,11 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs }) {
     return () => { alive = false; clearInterval(t); };
   }, [noteId, refreshMs]);
 
-  if (!noteId) return <div style={{ padding: 40, color: C.dim, fontSize: 22 }}>Select a contact, then ELABORATE ▸ to read it here.</div>;
+  if (browsing) return <VaultBrowser onOpen={onOpen} canBack={canBack} onBack={onBack} />;
   return (
     <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
       {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
+      {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={{ ...chipBtn, position: 'absolute', zIndex: 3, top: 8, right: 14 }}>BROWSE</button>}
       <div style={{ color: C.dim, fontSize: 16, marginBottom: 10 }}>{noteId}</div>
       {state.error && <div style={{ color: C.hostile }}>{state.error}</div>}
       {state.text === null && !state.error && <div style={{ color: C.dim }}>reading…</div>}
@@ -278,6 +280,58 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs }) {
             : <button key={l} onClick={() => onOpen(l)} style={linkBtn}>{l} ▸</button>)}
         </div>
       )}
+    </div>
+  );
+}
+
+const chipBtn = { fontFamily: FONT, fontSize: 16, padding: '1px 8px', cursor: 'pointer', background: C.bg, color: C.move, border: `1px solid ${C.edge}` };
+
+// The vault browser: folders of notes, newest first, opening in the Reader.
+// Private, dot and backup folders never appear (holotable/vault_tree.py).
+// Which folders are open is remembered on this screen.
+function VaultBrowser({ onOpen, canBack, onBack }) {
+  const [tree, setTree] = React.useState({ data: null, error: null });
+  const [filter, setFilter] = React.useState('');
+  const [open, setOpen] = React.useState(() => {
+    try { return JSON.parse(localStorage.getItem('holotable-browse-open') || '{}') || {}; } catch { return {}; }
+  });
+  const load = React.useCallback(() => {
+    fetch('/api/vault/tree').then(r => { if (!r.ok) throw new Error(`tree failed (${r.status})`); return r.json(); })
+      .then(d => setTree({ data: d, error: null })).catch(e => setTree({ data: null, error: e.message }));
+  }, []);
+  React.useEffect(load, [load]);
+  const toggle = (path) => setOpen(o => {
+    const next = { ...o, [path]: !o[path] };
+    try { localStorage.setItem('holotable-browse-open', JSON.stringify(next)); } catch {}
+    return next;
+  });
+  const q = filter.trim().toLowerCase();
+  const folders = tree.data ? tree.data.folders.map(f => ({ ...f, notes: q ? f.notes.filter(n => n.id.toLowerCase().includes(q)) : f.notes }))
+                                                 .filter(f => !q || f.notes.length) : [];
+  return (
+    <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
+      {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+        <span style={{ color: C.dim, fontSize: 16 }}>VAULT</span>
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="filter by name…" aria-label="Filter notes by name"
+               style={{ flex: 1, fontFamily: FONT, fontSize: 18, background: C.panel, color: C.text, border: `1px solid ${C.edge}`, padding: '1px 6px' }} />
+        <button onClick={load} title="Reload the folder list" style={chipBtn}>↻</button>
+      </div>
+      {tree.error && <div style={{ color: C.hostile }}>{tree.error}</div>}
+      {!tree.data && !tree.error && <div style={{ color: C.dim }}>reading…</div>}
+      {folders.map(f => {
+        const shown = q || open[f.path];
+        return (
+          <div key={f.path}>
+            <button onClick={() => toggle(f.path)} style={{ ...linkBtn, color: C.text }}>
+              {shown ? '▾' : '▸'} {f.name} <span style={{ color: C.dim }}>({f.notes.length})</span>
+            </button>
+            {shown && f.notes.map(n => (
+              <button key={n.id} onClick={() => onOpen(n.id)} title={n.id} style={{ ...linkBtn, paddingLeft: 22 }}>{n.name}</button>
+            ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -393,7 +447,70 @@ function SearchBox({ onPick, onClear, onResults }) {
   );
 }
 
-function TopBar({ payload, health, mode, onMode, adls, onAdlDone, search }) {
+// The inbox notification: a counter that stands out while something new has
+// arrived. Opening the dropdown is looking: it marks everything up to the
+// newest entry as seen, on every screen. New only by default, ALL by toggle.
+// Entries are text, never markup.
+const INBOX_POLL_MS = 30000;
+function InboxButton({ onOpenNote }) {
+  const [feed, setFeed] = React.useState(null);
+  const [open, setOpen] = React.useState(false);
+  const [showAll, setShowAll] = React.useState(false);
+  const [snapshot, setSnapshot] = React.useState(null);   // what was new when opened: stays marked while open
+  const load = React.useCallback(() => {
+    fetch('/api/inbox').then(r => (r.ok ? r.json() : null)).then(d => d && setFeed(d)).catch(() => {});
+  }, []);
+  React.useEffect(() => { load(); const t = setInterval(load, INBOX_POLL_MS); return () => clearInterval(t); }, [load]);
+  React.useEffect(() => {
+    if (!open) return;
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [open]);
+  const toggle = () => {
+    if (open) { setOpen(false); return; }
+    setSnapshot(feed); setShowAll(!(feed && feed.new > 0)); setOpen(true);
+    const through = H.seenThrough(feed);
+    if (through) {
+      fetch('/api/inbox/seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ through }) })
+        .then(r => (r.ok ? load() : null)).catch(() => {});
+    }
+  };
+  const b = H.inboxBadge(feed);
+  const items = H.inboxShown(snapshot, showAll);
+  return (
+    <span style={{ position: 'relative' }}>
+      <button onClick={toggle} title="Inbox: new captures stand out until you open this"
+              style={{ fontFamily: FONT, fontSize: 16, padding: '1px 8px', cursor: 'pointer', background: b.fresh ? C.edge : 'transparent',
+                       color: b.fresh ? C.body : C.dim, border: `1px solid ${b.fresh ? C.body : C.edge}` }}>
+        INBOX {b.total === null ? '?' : b.total}{b.fresh > 0 && ` · ${b.fresh} NEW`}
+      </button>
+      {open && (
+        <div style={{ position: 'absolute', right: 0, top: 30, zIndex: 20, width: 560, maxHeight: '60vh', overflowY: 'auto',
+                      background: C.panel, border: `1px solid ${C.edge}`, padding: 10, fontSize: 18 }} className="holo-scroll">
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+            <span style={{ color: C.dim }}>{showAll ? 'ALL ENTRIES' : 'NEW SINCE YOU LAST LOOKED'}</span>
+            <span style={{ flex: 1 }} />
+            <button onClick={() => setShowAll(v => !v)} style={chipBtn}>{showAll ? 'NEW' : `ALL (${snapshot ? snapshot.items.length : 0})`}</button>
+            <button onClick={() => setOpen(false)} title="Close" style={chipBtn}>✕</button>
+          </div>
+          {items.length === 0 && <div style={{ color: C.dim }}>{showAll ? 'The inbox is empty.' : 'Nothing new.'}</div>}
+          {items.map((it, i) => (
+            <div key={i} style={{ padding: '4px 0', borderTop: i ? `1px solid ${C.edge}` : 'none', color: it.new ? C.text : C.dim }}>
+              <div style={{ fontSize: 15, color: C.dim }}>
+                {it.new && <span style={{ color: C.body }}>● </span>}{it.ts || 'no time'}{it.who ? ` · ${it.who}` : ''}
+              </div>
+              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{it.text}</div>
+              {it.open && <button onClick={() => { setOpen(false); onOpenNote(it.open); }} style={linkBtn}>{it.open} ▸</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function TopBar({ payload, health, mode, onMode, adls, onAdlDone, search, inbox }) {
   const services = health ? health.services : [];
   const fl = payload ? payload.flotsam : null;
   return (
@@ -423,9 +540,10 @@ function TopBar({ payload, health, mode, onMode, adls, onAdlDone, search }) {
         </span>
       )}
       <span style={{ flex: 1 }} />
-      <span title="derelicts: more than 14 days overdue; inbox: unprocessed lines">
-        {fl ? `${fl.derelicts} derelicts · ${fl.inbox_lines === null ? '?' : fl.inbox_lines} inbox lines` : '…'}
+      <span title="derelicts: more than 14 days overdue">
+        {fl ? `${fl.derelicts} derelicts` : '…'}
       </span>
+      {inbox}
       <span style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
         {services.map(s => (
           <span key={s.name} title={`${s.name}: ${s.status} ${s.latency}`}
@@ -530,7 +648,7 @@ function Holotable() {
   React.useEffect(() => {
     fetch('/api/holotable/view', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reader: win.readerNote || null, selected: win.selected || null,
+      body: JSON.stringify({ reader: (win.readerNote && win.readerNote !== H.BROWSE) ? win.readerNote : null, selected: win.selected || null,
                              focus: focus.focus || null, hero: win.hero }),
     }).catch(() => {});
   }, [win.readerNote, win.selected, focus.focus, win.hero]);
@@ -589,7 +707,8 @@ function Holotable() {
   return (
     <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: C.bg, color: C.text, fontFamily: FONT }}>
       <TopBar payload={payload} health={health} mode={mode} onMode={onMode} adls={adls} onAdlDone={onAdlDone}
-              search={<SearchBox onPick={searchPick} onClear={searchClear} onResults={setLitIds} />} />
+              search={<SearchBox onPick={searchPick} onClear={searchClear} onResults={setLitIds} />}
+              inbox={<InboxButton onOpenNote={openReader} />} />
       <div style={{ position: 'relative', flex: 1, margin: 6 }}>
         {win.scan && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: SCAN_BAR - 4, display: 'flex', alignItems: 'center',
@@ -636,7 +755,7 @@ function Holotable() {
             {hero && <Legend kind="battle" focus={focus} onToggle={toggleLayer} />}
           </React.Fragment>
         ))}
-        {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink} refreshMs={win.scan ? 2000 : 0}
+        {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink} refreshMs={win.scan ? 2000 : 0} onBrowse={() => dispatch({ type: 'browseVault' })}
                                                 canBack={hero && win.readerTrail.length > 0} onBack={() => dispatch({ type: 'readerBack' })} />)}
         {win.selected && !win.scan && (win.hero === 'engagement' || win.hero === 'battle') && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: '100%', pointerEvents: 'none' }}>
