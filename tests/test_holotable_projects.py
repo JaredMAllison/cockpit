@@ -25,3 +25,13 @@ def test_project_rows_skip_rows_without_slug():
 def test_a_malformed_project_element_is_skipped_not_fatal():
     rows = project_rows(["junk", None, 7, {"slug": "garden", "title": "Garden", "priority": 1, "status": "active"}])
     assert [r["name"] for r in rows] == ["garden"]
+
+
+def test_project_rows_carry_a_known_sector_only():
+    # marlin-adr-085: work | build | self | home | play; anything else is no sector
+    rows = project_rows([
+        {"slug": "a", "title": "A", "priority": 1, "status": "active", "sector": "Play"},
+        {"slug": "b", "title": "B", "priority": 2, "status": "active", "sector": "chores"},
+        {"slug": "c", "title": "C", "priority": 2, "status": "active"},
+    ])
+    assert [r["sector"] for r in rows] == ["play", None, None]

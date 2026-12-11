@@ -39,6 +39,18 @@
   // the slotted ones; their clusters (0.31..0.69) never reach the outer ring.
   const HASH_ORBIT = 0.5;
 
+  // Sectors (marlin-adr-085): the Battle plan's circle in five equal arcs,
+  // Work centred at the top, then clockwise Build, Self-work, Home, Play, so
+  // each sector borders the ones it shares a boundary with.
+  const SECTORS = ['work', 'build', 'self', 'home', 'play'];
+  const SECTOR_LABEL = { work: 'WORK', build: 'BUILD', self: 'SELF-WORK', home: 'HOME', play: 'PLAY' };
+  const SECTOR_HALF = Math.PI / SECTORS.length;
+  function sectorArc(sector) {
+    const i = SECTORS.indexOf(sector);
+    if (i < 0) return null;
+    return { center: Math.PI / 2 - i * 2 * SECTOR_HALF, half: SECTOR_HALF };
+  }
+
   // Dots never overlap: centres at least this far apart (world units), a bit
   // more than the largest dot's diameter at zoom 1 (hostile: 0.022 * 1.6 * 2).
   const MIN_DOT_GAP = 0.06;
@@ -297,7 +309,7 @@
     return rows;
   }
 
-  const api = { targetRows, ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { targetRows, SECTORS, SECTOR_LABEL, sectorArc, ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);

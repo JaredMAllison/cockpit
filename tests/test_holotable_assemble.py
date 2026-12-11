@@ -84,7 +84,7 @@ def test_one_malformed_row_does_not_break_the_map():
 
 def test_payload_lists_projects():
     p = build([], {}, projects=[{"slug": "garden", "title": "Garden", "priority": 1, "status": "active"}])
-    assert p["projects"] == [{"name": "garden", "title": "Garden", "priority": 1, "status": "active", "p1": True}]
+    assert p["projects"] == [{"name": "garden", "title": "Garden", "priority": 1, "status": "active", "p1": True, "sector": None}]
 
 
 def test_a_malformed_project_element_never_blanks_the_map():

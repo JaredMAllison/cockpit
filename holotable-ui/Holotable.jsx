@@ -77,7 +77,7 @@ function MapView({ kind, payload, view, live, selected, onSelect, onProjectClick
       const marked = new Set(view.markers.map(m => m.key));
       const anchors = H.projectAnchors(view.contacts, view.anchors).filter(a => !marked.has(a.name));
       laidOut.current = H.battleLayout(view.contacts, view.anchors);
-      s.update(laidOut.current, { rings: [H.ORBIT], selected, anchors, markers: view.markers, focusKey: view.focusKey });
+      s.update(laidOut.current, { rings: [H.ORBIT], selected, anchors, markers: view.markers, sectors: view.sectors, focusKey: view.focusKey });
     }
   }, [view, selected, kind, ringDays, HoloScene]);
 
