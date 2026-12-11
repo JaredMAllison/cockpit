@@ -350,9 +350,16 @@ const MAP_REFRESH_MS = 5000;
 function SessionMapView({ mapId, onOpen, onMap, canBack, onBack, onBrowse }) {
   const [list, setList] = React.useState(null);
   const [map, setMap] = React.useState({ data: null, error: null });
+  // The list, and which map is current, can change under the page (a new
+  // chat starts a map; close sweeps one): on the default page, re-read it too.
   React.useEffect(() => {
-    fetch('/api/sessionmaps').then(r => { if (!r.ok) throw new Error(`maps failed (${r.status})`); return r.json(); })
-      .then(setList).catch(e => setMap({ data: null, error: e.message }));
+    let alive = true;
+    const load = (quiet) => fetch('/api/sessionmaps').then(r => { if (!r.ok) throw new Error(`maps failed (${r.status})`); return r.json(); })
+      .then(d => alive && setList(l => (l && JSON.stringify(l) === JSON.stringify(d) ? l : d)))
+      .catch(e => alive && !quiet && setMap({ data: null, error: e.message }));
+    load(false);
+    const t = mapId ? null : setInterval(() => load(true), MAP_REFRESH_MS);
+    return () => { alive = false; if (t) clearInterval(t); };
   }, [mapId]);
   const shown = mapId || (list && list.current);
   const live = H.isLive(mapId, list);

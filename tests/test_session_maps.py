@@ -73,9 +73,14 @@ def test_a_closed_map_has_no_loose_lines():
     assert not any(l["loose"] for s in m["sections"].values() for l in s)
 
 
-def test_tolerant_of_no_frontmatter_and_junk():
+def test_status_reads_as_the_sweep_reads_it():
+    # session_map.py list_open: a missing status is open; anything but "closed" is open.
     m = read_map("2026-01-05-02", "just text\n## Open\n- x\n", resolve, route_of)
-    assert m["status"] == "unknown" and m["sections"]["Open"][0]["loose"] is False
+    assert m["status"] == "open" and m["sections"]["Open"][0]["loose"] is True
+    m = read_map("2026-01-05-02", OPEN_MAP.replace("status: open", "status: open  # still going"), resolve, route_of)
+    assert m["status"] == "open"
+    m = read_map("2026-01-05-02", OPEN_MAP.replace("status: open", "status: 'closed'"), resolve, route_of)
+    assert m["status"] == "closed"
 
 
 def test_embeds_are_not_links():

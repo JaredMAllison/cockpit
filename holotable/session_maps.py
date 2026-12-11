@@ -32,8 +32,15 @@ def _scalar(raw: str) -> str:
         except ValueError:
             return raw[1:-1]
     if len(raw) >= 2 and raw[0] == raw[-1] == "'":
-        return raw[1:-1]
-    return raw
+        return raw[1:-1].replace("''", "'")
+    return re.sub(r"\s+#.*$", "", raw)  # drop a trailing "# comment", as session_map.py does
+
+
+def _status(meta: dict) -> str:
+    """'open' or 'closed', read exactly as session_map.py's list_open reads it:
+    a missing status is open, and anything but 'closed' is open. The sweep
+    decides which maps it takes this way, so the Reader must agree with it."""
+    return "closed" if meta.get("status", "open") == "closed" else "open"
 
 
 def _split(text: str) -> tuple[dict, str]:
@@ -71,7 +78,7 @@ def list_maps(directory: Path) -> list[dict]:
             meta, _ = _split(p.read_text(encoding="utf-8", errors="replace"))
         except OSError:
             continue
-        maps.append({"id": p.stem, "status": str(meta.get("status", "")).lower() or "unknown",
+        maps.append({"id": p.stem, "status": _status(meta),
                      "started": meta.get("started"), "updated": meta.get("updated")})
     return sorted(maps, key=lambda m: m["id"], reverse=True)
 
@@ -109,7 +116,7 @@ def read_map(map_id: str, text: str, resolve, route_of) -> dict:
     """One map, parsed. `resolve(target) -> note id | None`; `route_of(id) ->
     next step | None`. Never raises on hand-edited input."""
     meta, body = _split(text)
-    status = str(meta.get("status", "")).lower() or "unknown"
+    status = _status(meta)
     sections = {s: [] for s in SECTIONS}
     cur = None
     for line in body.split("\n"):
