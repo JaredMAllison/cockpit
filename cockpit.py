@@ -205,6 +205,34 @@ def _holotable_payload() -> dict:
 _view_state: dict = {}
 VIEW_MAX_BYTES = 4096
 
+# The photo board (photo_board/board.py) runs on the host only while the
+# operator sorts a drive. The cockpit passes its three routes through, so the
+# board is reached only behind the cockpit's front (spec 2026-12-11-photo-board-design.md).
+PHOTO_BOARD_URL = os.environ.get("PHOTO_BOARD_URL", "").rstrip("/")
+PHOTO_DRAFT_MAX = 8192
+PHOTO_FILE_MAX = 50 * 1024 * 1024   # the cockpit serves one request at a time: keep transfers short
+
+
+def _photo_proxy(path_qs: str, body: bytes | None = None):
+    """(status, content type, bytes) from the photo board, or a 503 saying it isn't running."""
+    if not PHOTO_BOARD_URL:
+        return 503, "application/json", b'{"error": "photo board not configured"}'
+    req = urllib.request.Request(PHOTO_BOARD_URL + path_qs, data=body,
+                                 headers={"Content-Type": "application/json"} if body is not None else {})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, r.headers.get("Content-Type", "application/octet-stream"), r.read(PHOTO_FILE_MAX + 1)
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Content-Type", "text/plain"), e.read(65536)
+    except TimeoutError:
+        return 504, "application/json", b'{"error": "photo board too slow to answer"}'
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, TimeoutError):
+            return 504, "application/json", b'{"error": "photo board too slow to answer"}'
+        return 503, "application/json", b'{"error": "photo board not running"}'
+    except (OSError, ValueError):
+        return 503, "application/json", b'{"error": "photo board not running"}'
+
 
 def _holotable_view() -> dict:
     return {"reader": None, "selected": None, "focus": None, "hero": None, "updated": None, **_view_state}
@@ -495,6 +523,13 @@ class CockpitHandler(BaseHTTPRequestHandler):
             code, ctype, body = _json(build_tree(VAULT))
             self._respond(code, body, ctype)
             return
+        if rel in ("api/photos", "api/photos/file"):
+            qs = self.path.split("?", 1)[1] if "?" in self.path else ""
+            code, ctype, body = _photo_proxy("/" + rel + ("?" + qs if qs else ""))
+            if len(body) > PHOTO_FILE_MAX:
+                code, ctype, body = 413, "text/plain", b"Too large"
+            self._respond(code, body, ctype)
+            return
         if rel.startswith("api/vault/read/"):
             note_path = unquote(rel[len("api/vault/read/"):])  # ids carry spaces and em dashes
             try:
@@ -554,6 +589,13 @@ class CockpitHandler(BaseHTTPRequestHandler):
             length = -1
         if length < 0:
             self._respond(400, b"Bad Content-Length")
+            return
+        if path == "/api/photos/draft":
+            if length > PHOTO_DRAFT_MAX:
+                self._respond(413, b"Too large")
+                return
+            code, ctype, body = _photo_proxy("/api/photos/draft", self.rfile.read(length) if length else b"{}")
+            self._respond(code, body, ctype)
             return
         if path == "/api/holotable/view" and length > VIEW_MAX_BYTES:
             self._respond(413, b"Too large")
