@@ -226,11 +226,12 @@ function BackButton({ onClick, title, style }) {
 }
 
 // The Reader: a note as text blocks. Never markup (see intel.js).
-function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse }) {
+function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMap }) {
   const [state, setState] = React.useState({ text: null, error: null, links: [] });
   const browsing = !noteId || noteId === H.BROWSE;
+  const mapping = H.isMapPage(noteId);
   React.useEffect(() => {
-    if (browsing) return;
+    if (browsing || mapping) return;
     let alive = true;
     const url = H.noteUrl('/api/vault/read', noteId, '.md');
     if (!url) { setState({ text: null, error: 'unresolved link: no note exists yet', links: [] }); return; }
@@ -246,7 +247,7 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse }) {
   // Same text keeps the same state (no re-render); a failed re-read keeps
   // what is showing. Never back to "reading…", so the scroll stays put.
   React.useEffect(() => {
-    const url = !browsing && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
+    const url = !browsing && !mapping && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
     if (!url) return;
     let alive = true;
     const t = setInterval(() => {
@@ -257,11 +258,15 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse }) {
     return () => { alive = false; clearInterval(t); };
   }, [noteId, refreshMs]);
 
-  if (browsing) return <VaultBrowser onOpen={onOpen} canBack={canBack} onBack={onBack} />;
+  if (browsing) return <VaultBrowser onOpen={onOpen} canBack={canBack} onBack={onBack} onMap={onMap} />;
+  if (mapping) return <SessionMapView mapId={H.mapIdOf(noteId)} onOpen={onOpen} onMap={onMap} canBack={canBack} onBack={onBack} onBrowse={onBrowse} />;
   return (
     <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
       {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
-      {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={{ ...chipBtn, position: 'absolute', zIndex: 3, top: 8, right: 14 }}>BROWSE</button>}
+      <div style={{ position: 'absolute', zIndex: 3, top: 8, right: 14, display: 'flex', gap: 8 }}>
+        {onMap && <button onClick={() => onMap()} title="This session's map" style={chipBtn}>MAP</button>}
+        {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={chipBtn}>BROWSE</button>}
+      </div>
       <div style={{ color: C.dim, fontSize: 16, marginBottom: 10 }}>{noteId}</div>
       {state.error && <div style={{ color: C.hostile }}>{state.error}</div>}
       {state.text === null && !state.error && <div style={{ color: C.dim }}>reading…</div>}
@@ -289,7 +294,7 @@ const chipBtn = { fontFamily: FONT, fontSize: 16, padding: '1px 8px', cursor: 'p
 // The vault browser: folders of notes, newest first, opening in the Reader.
 // Private, dot and backup folders never appear (holotable/vault_tree.py).
 // Which folders are open is remembered on this screen.
-function VaultBrowser({ onOpen, canBack, onBack }) {
+function VaultBrowser({ onOpen, canBack, onBack, onMap }) {
   const [tree, setTree] = React.useState({ data: null, error: null });
   const [filter, setFilter] = React.useState('');
   const [open, setOpen] = React.useState(() => {
@@ -316,6 +321,7 @@ function VaultBrowser({ onOpen, canBack, onBack }) {
         <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="filter by name…" aria-label="Filter notes by name"
                style={{ flex: 1, fontFamily: FONT, fontSize: 18, background: C.panel, color: C.text, border: `1px solid ${C.edge}`, padding: '1px 6px' }} />
         <button onClick={load} title="Reload the folder list" style={chipBtn}>↻</button>
+        {onMap && <button onClick={() => onMap()} title="This session's map" style={chipBtn}>MAP</button>}
       </div>
       {tree.error && <div style={{ color: C.hostile }}>{tree.error}</div>}
       {!tree.data && !tree.error && <div style={{ color: C.dim }}>reading…</div>}
@@ -332,6 +338,81 @@ function VaultBrowser({ onOpen, canBack, onBack }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// The session map (spec 2026-12-11-session-map-reader-design.md): the
+// current chat's map by default, earlier maps one click away. A linked line
+// opens its note and shows the task's next step; on an open map, a line with
+// no task is marked: the close sweep will send it to the inbox. Read-only.
+const MAP_REFRESH_MS = 5000;
+function SessionMapView({ mapId, onOpen, onMap, canBack, onBack, onBrowse }) {
+  const [list, setList] = React.useState(null);
+  const [map, setMap] = React.useState({ data: null, error: null });
+  React.useEffect(() => {
+    fetch('/api/sessionmaps').then(r => { if (!r.ok) throw new Error(`maps failed (${r.status})`); return r.json(); })
+      .then(setList).catch(e => setMap({ data: null, error: e.message }));
+  }, [mapId]);
+  const shown = mapId || (list && list.current);
+  const live = H.isLive(mapId, list);
+  React.useEffect(() => {
+    if (!shown) return;
+    let alive = true;
+    const url = `/api/sessionmaps/${encodeURIComponent(shown)}`;
+    const load = (quiet) => fetch(url).then(r => { if (!r.ok) throw new Error(r.status === 404 ? 'map not found' : `map failed (${r.status})`); return r.json(); })
+      // Same text keeps the same state: no re-render, the scroll stays put.
+      .then(d => alive && setMap(m => (m.data && JSON.stringify(m.data) === JSON.stringify(d) ? m : { data: d, error: null })))
+      .catch(e => alive && !quiet && setMap({ data: null, error: e.message }));
+    setMap({ data: null, error: null });
+    load(false);
+    const t = live ? setInterval(() => load(true), MAP_REFRESH_MS) : null;
+    return () => { alive = false; if (t) clearInterval(t); };
+  }, [shown, live]);
+
+  const m = map.data;
+  return (
+    <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
+      {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
+      {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={{ ...chipBtn, position: 'absolute', zIndex: 3, top: 8, right: 14 }}>BROWSE</button>}
+      <div style={{ color: C.dim, fontSize: 16, marginBottom: 6 }}>
+        SESSION MAP {m ? m.id : ''}{m && <span style={{ color: m.status === 'open' ? C.move : C.dim }}> · {m.status.toUpperCase()}</span>}
+        {m && m.updated && <span> · updated {m.updated}</span>}
+      </div>
+      {list && list.maps.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {list.maps.map(x => (
+            <button key={x.id} onClick={() => onMap(x.id === list.current ? null : x.id)} title={`${x.id} (${x.status})`}
+                    style={{ ...chipBtn, fontSize: 14, color: x.id === shown ? C.bg : (x.status === 'open' ? C.move : C.text),
+                             background: x.id === shown ? C.move : C.bg }}>{x.id}</button>
+          ))}
+        </div>
+      )}
+      {map.error && <div style={{ color: C.hostile }}>{map.error}</div>}
+      {list && !list.current && <div style={{ color: C.dim }}>No session maps yet.</div>}
+      {!m && !map.error && list && list.current && <div style={{ color: C.dim }}>reading…</div>}
+      {m && H.MAP_SECTIONS.map(name => (
+        <div key={name}>
+          <div style={{ color: C.move, fontSize: 24, margin: '14px 0 6px' }}>{name.toUpperCase()}</div>
+          {m.sections[name].length === 0 && <div style={{ color: C.dim }}>—</div>}
+          {m.sections[name].map((line, i) => (
+            <div key={i} style={{ margin: '4px 0', paddingLeft: 14, color: name === 'Done' ? C.dim : C.text }}>
+              <div style={{ whiteSpace: 'pre-wrap' }}>
+                • {H.lineRuns(line.text, line.links).map((r, j) => r.kind === 'text' ? <span key={j}>{r.text}</span>
+                    : r.id ? <button key={j} onClick={() => onOpen(r.id)} title={r.id} style={{ ...linkBtn, display: 'inline', fontSize: 20 }}>{r.label}</button>
+                    : <span key={j} title="unresolved link" style={{ color: C.grey }}>{r.label}</span>)}
+                {line.loose && <span title="No task: the close sweep sends this line to the inbox"
+                                     style={{ color: C.body, fontSize: 15, marginLeft: 10 }}>→ INBOX AT CLOSE</span>}
+              </div>
+              {name !== 'Done' && H.lineSteps(line.links).map(s => (
+                <div key={s.id} style={{ paddingLeft: 18, fontSize: 17, color: s.hold ? C.body : C.move }}>
+                  {s.hold ? '⏳' : 'NEXT ▸'} {s.text}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      ))}
     </div>
   );
 }
@@ -648,7 +729,7 @@ function Holotable() {
   React.useEffect(() => {
     fetch('/api/holotable/view', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ reader: (win.readerNote && win.readerNote !== H.BROWSE) ? win.readerNote : null, selected: win.selected || null,
+      body: JSON.stringify({ reader: (win.readerNote && !H.isPage(win.readerNote)) ? win.readerNote : null, selected: win.selected || null,
                              focus: focus.focus || null, hero: win.hero }),
     }).catch(() => {});
   }, [win.readerNote, win.selected, focus.focus, win.hero]);
@@ -756,6 +837,7 @@ function Holotable() {
           </React.Fragment>
         ))}
         {frame('reader', (hero) => <ReaderView noteId={win.readerNote} onOpen={followLink} refreshMs={win.scan ? 2000 : 0} onBrowse={() => dispatch({ type: 'browseVault' })}
+                                                onMap={(id) => dispatch({ type: 'openMap', id: id || null })}
                                                 canBack={hero && win.readerTrail.length > 0} onBack={() => dispatch({ type: 'readerBack' })} />)}
         {win.selected && !win.scan && (win.hero === 'engagement' || win.hero === 'battle') && (
           <div style={{ position: 'absolute', left: 0, top: 0, width: '78%', height: '100%', pointerEvents: 'none' }}>

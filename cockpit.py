@@ -27,6 +27,7 @@ from holotable.search import search as holotable_search
 from holotable.view import clean_view
 from holotable.inbox_feed import build_feed, mark_seen
 from holotable.vault_tree import build_tree, resolver as vault_resolver
+from holotable.session_maps import MAP_ID, current as current_map, list_maps, next_step, read_map
 from urllib.parse import parse_qs, unquote
 
 mimetypes.add_type("text/javascript", ".jsx")
@@ -157,6 +158,22 @@ def _read_or_none(path: Path):
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
+
+
+def _session_maps_dir() -> Path:
+    return VAULT / "System" / "SessionMaps"  # read at call time, like VAULT
+
+
+def _session_map(map_id: str, path: Path) -> dict:
+    """One session map with its task links resolved and each linked task's
+    next route step read live from the task file."""
+    resolve = vault_resolver(VAULT)
+
+    def route_of(note_id):
+        text = _read_or_none(VAULT / f"{note_id}.md")
+        return next_step(text) if text else None
+
+    return read_map(map_id, path.read_text(encoding="utf-8", errors="replace"), resolve, route_of)
 
 
 def _holotable_payload() -> dict:
@@ -493,6 +510,22 @@ class CockpitHandler(BaseHTTPRequestHandler):
         # The Reader's browser: folders of notes (no Private, dot or backup folders).
         if rel == "api/vault/tree":
             code, ctype, body = _json(build_tree(VAULT))
+            self._respond(code, body, ctype)
+            return
+        # Session maps in the Reader (spec 2026-12-11-session-map-reader-design.md):
+        # the list with the current one named, or one map parsed. Read-only.
+        if rel == "api/sessionmaps":
+            maps = list_maps(_session_maps_dir())
+            code, ctype, body = _json({"maps": maps, "current": current_map(maps)})
+            self._respond(code, body, ctype)
+            return
+        if rel.startswith("api/sessionmaps/"):
+            map_id = rel[len("api/sessionmaps/"):]
+            path = _session_maps_dir() / f"{map_id}.md"
+            if not MAP_ID.match(map_id) or not path.is_file():  # never a path built from free input
+                self._respond(404, b"Not found")
+                return
+            code, ctype, body = _json(_session_map(map_id, path))
             self._respond(code, body, ctype)
             return
         if rel.startswith("api/vault/read/"):

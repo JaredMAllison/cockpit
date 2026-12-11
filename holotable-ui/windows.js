@@ -8,6 +8,14 @@
   // The Reader's vault browser is a Reader page with this id. '#' never
   // appears in a note id (it ends a wikilink target), so no note can take it.
   const BROWSE = '#browse';
+  // The session map page (spec 2026-12-11-session-map-reader-design.md):
+  // '#map' is the current map, '#map/<id>' a named one. Same '#' trick.
+  const MAP = '#map';
+  const mapPage = (id) => (id ? `${MAP}/${id}` : MAP);
+  const isMapPage = (note) => note === MAP || (typeof note === 'string' && note.startsWith(`${MAP}/`));
+  const mapIdOf = (note) => (note && note.startsWith(`${MAP}/`) ? note.slice(MAP.length + 1) : null);
+  // Reader pages that are not notes: never reported as "the note on screen".
+  const isPage = (note) => typeof note === 'string' && note.startsWith('#');
 
   function initialWindows() {
     return { hero: 'spellbook', tiles: ['engagement', 'battle', 'reader'], selected: null, readerNote: null,
@@ -72,6 +80,10 @@
                                   readerTrail: step(state.readerTrail, state.readerNote, action.noteId) };
       case 'browseVault': return { ...promote(state, 'reader'), readerNote: BROWSE,
                                    readerTrail: step(state.readerTrail, state.readerNote, BROWSE) };
+      case 'openMap': {
+        const page = mapPage(action.id);
+        return { ...promote(state, 'reader'), readerNote: page, readerTrail: step(state.readerTrail, state.readerNote, page) };
+      }
       case 'readerBack':
         if (!state.readerTrail.length) return state;
         return { ...state, readerNote: state.readerTrail[state.readerTrail.length - 1], readerTrail: state.readerTrail.slice(0, -1) };
@@ -92,7 +104,7 @@
     return `http://localhost:${port}`;
   }
 
-  const api = { WINDOWS, BROWSE, HISTORY_MAX, initialWindows, windowsReducer, arrangement, spellbookUrl };
+  const api = { WINDOWS, BROWSE, MAP, mapPage, isMapPage, mapIdOf, isPage, HISTORY_MAX, initialWindows, windowsReducer, arrangement, spellbookUrl };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
