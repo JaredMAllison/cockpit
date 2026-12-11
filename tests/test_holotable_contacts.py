@@ -212,3 +212,43 @@ def test_scan_open_task_counts_as_unscanned_but_keeps_its_steps():
     assert c["route"][0]["text"] == "call"
     assert {"measure": "scan_open", "value": "2026-11-29", "source": "scan mark in body"} in c["why"]
     assert "unscanned" not in measures(c)
+
+
+# A step dated today (operator, 2026-12-10, option 2): amber ("due") through
+# the day, hostile from dated_red_hour (default 18:00). Checking it off clears it.
+def at(hour, t, body):
+    return classify(t, parse_route(body), [], PROJECTS, TODAY, dict(DEFAULTS), hour=hour)
+
+
+def test_step_dated_today_is_due_not_hostile_in_the_day():
+    c = at(9, task(goal_date="2026-12-05"), "- [ ] buy check (by 2026-12-01)\n- [ ] sign")
+    assert c["layer"] == "due"
+    assert measures(c)["dated_step_due_today"] == 1
+
+
+def test_step_dated_today_turns_hostile_at_the_red_hour():
+    c = at(18, task(goal_date="2026-12-05"), "- [ ] buy check (by 2026-12-01)")
+    assert c["layer"] == "hostile" and measures(c)["dated_step_late_today"] == 18
+    assert at(17, task(goal_date="2026-12-05"), "- [ ] buy check (by 2026-12-01)")["layer"] == "due"
+
+
+def test_checking_the_step_off_clears_it():
+    c = at(20, task(goal_date="2026-12-05"), "- [x] buy check (by 2026-12-01)\n- [ ] sign")
+    assert c["layer"] == "move"
+    assert "dated_step_due_today" not in measures(c) and "dated_step_late_today" not in measures(c)
+
+
+def test_red_hour_is_a_setting():
+    cfg = dict(DEFAULTS, dated_red_hour=12)
+    c = classify(task(goal_date="2026-12-05"), parse_route("- [ ] x (by 2026-12-01)"), [], PROJECTS, TODAY, cfg, hour=13)
+    assert c["layer"] == "hostile"
+
+
+def test_no_hour_given_means_due_not_red():
+    # callers that don't know the time never paint red early
+    assert run(task(goal_date="2026-12-05"), "- [ ] x (by 2026-12-01)")["layer"] == "due"
+
+
+def test_task_due_today_keeps_the_11_28_rule():
+    # goal today with a step left is red at any hour, dated today or not
+    assert at(9, task(goal_date="2026-12-01"), "- [ ] x (by 2026-12-01)")["layer"] == "hostile"

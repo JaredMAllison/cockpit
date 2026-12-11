@@ -146,7 +146,7 @@ function TargetList({ rows, onSelect }) {
 }
 
 // The legend is the layer switch: click a layer to show or hide it on this map.
-const LEGEND = [['hostile', C.hostile], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
+const LEGEND = [['hostile', C.hostile], ['due', '#ff9f43'], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
 function Legend({ kind, focus, onToggle }) {
   return (
     <div data-map-occluder style={{ position: 'absolute', left: 12, bottom: 6, fontSize: 16, zIndex: 2 }}>

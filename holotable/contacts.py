@@ -8,10 +8,12 @@ Layer rule, first match wins:
   derelict   overdue by more than derelict_days: a stale date, not a live
              fire. Quiet, counted in flotsam, still selectable.
   hostile    overdue; a hold silent past its chase days; a waiting task
-             silent past chase days; a dated step past its date; or a scanned
+             silent past chase days; a dated step past its date, or dated
+             today once the red hour passes; or a scanned
              target in the ring whose undated move-steps left don't fit the
              days left at the assumed pace (today counts for later targets;
              a target due today with any move-step left is hostile)
+  due        a step dated today, before the red hour: today's commitment, amber
   move       scanned, has a next move-step, and in the ring or a P1 project
   blip       unscanned and in the ring
   body       has a valid goal_date, or recurs
@@ -46,7 +48,7 @@ def _priority(project_name: str, projects: list[dict]):
 
 
 def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[dict],
-             today: date, cfg: dict, scan_open=None) -> dict:
+             today: date, cfg: dict, scan_open=None, hour: int | None = None) -> dict:
     why = []
     goal, bad_goal = _iso(task.get("goal_date"))
     if bad_goal:
@@ -66,6 +68,7 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
     move = undone_moves[0]["text"] if undone_moves else None
 
     hostile = False
+    due_today = False
     if goal and goal < today:
         hostile = True
         why.append(_why("overdue_days", (today - goal).days, "goal_date"))
@@ -89,6 +92,18 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         if nxt < today:
             hostile = True
             why.append(_why("dated_step_overdue_days", (today - nxt).days, "step anchor"))
+        elif nxt == today:
+            # Due today (operator, 2026-12-10, option 2): amber through the day,
+            # hostile from the red hour; checking the step off clears it. With
+            # no hour given, never red early.
+            todays = [s for s in dated if s["by"] == today]
+            red_hour = cfg.get("dated_red_hour", 18)
+            if hour is not None and hour >= red_hour:
+                hostile = True
+                why.append(_why("dated_step_late_today", red_hour, f"step anchor: {todays[0]['text']}"))
+            else:
+                due_today = True
+                why.append(_why("dated_step_due_today", len(todays), f"step anchor: {todays[0]['text']}"))
 
     hold_days_left = 0  # spec: open holds count as their remaining allowance, not as work
     for s in steps:
@@ -140,6 +155,10 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         layer = "derelict"
     elif hostile:
         layer = "hostile"
+    elif due_today:
+        layer = "due"
+        if move:
+            why.append(_why("next_move", move, "route checklist"))
     elif scanned and move and (in_ring or priority == 1):
         layer = "move"
         why.append(_why("next_move", move, "route checklist"))
