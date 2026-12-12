@@ -194,3 +194,27 @@ test('browseVault: shows the browser in the hero and BACK returns to the note', 
   assert.equal(s.readerNote, 'Tasks/a');
   assert.ok(W2.BROWSE.startsWith('#'));
 });
+
+// The session map page: '#map' is the current map, '#map/<id>' a named one.
+test('openMap: current then a named map, BACK walks the trail', () => {
+  const W2 = require('../holotable-ui/windows.js');
+  let s = W2.windowsReducer(W2.initialWindows(), { type: 'openReader', noteId: 'Tasks/a' });
+  s = W2.windowsReducer(s, { type: 'openMap' });
+  assert.equal(s.hero, 'reader');
+  assert.equal(s.readerNote, W2.MAP);
+  s = W2.windowsReducer(s, { type: 'openMap', id: '2026-01-04-01' });
+  assert.equal(s.readerNote, '#map/2026-01-04-01');
+  assert.equal(W2.mapIdOf(s.readerNote), '2026-01-04-01');
+  s = W2.windowsReducer(s, { type: 'readerBack' });
+  assert.equal(s.readerNote, W2.MAP);
+  assert.equal(W2.mapIdOf(s.readerNote), null);
+  s = W2.windowsReducer(s, { type: 'readerBack' });
+  assert.equal(s.readerNote, 'Tasks/a');
+});
+
+test('map and browse pages are pages, not notes', () => {
+  const W2 = require('../holotable-ui/windows.js');
+  assert.ok(W2.isMapPage('#map') && W2.isMapPage('#map/2026-01-04-01'));
+  assert.ok(!W2.isMapPage('#mapx') && !W2.isMapPage('Tasks/map') && !W2.isMapPage(null));
+  assert.ok(W2.isPage(W2.BROWSE) && W2.isPage(W2.MAP) && !W2.isPage('Tasks/a') && !W2.isPage(null));
+});
