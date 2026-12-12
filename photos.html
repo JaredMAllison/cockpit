@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo board</title>
+<!-- Photo board (spec docs/superpowers/specs/2026-12-11-photo-board-design.md).
+     Sort the photos on the plugged-in drive: Keep, Delete, Move to Marlin, Tori's,
+     plus a note. Choices are drafts; nothing on the drive changes until the
+     operator approves the batch in chat. Plain JS, no markup from data. -->
+<style>
+  :root { --bg:#04131a; --panel:#071d26; --edge:#1d4a55; --text:#9fc6d0; --dim:#5a7a8a; --move:#3fe0c5; --body:#f2c14e; --hostile:#ff5c5c; --p1:#9fd8e6; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.35 "Share Tech Mono", ui-monospace, monospace; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--edge); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  header h1 { font-size: 20px; margin: 0 12px 0 0; color: var(--move); font-weight: normal; }
+  select, input, textarea, button { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--edge); }
+  button { cursor: pointer; padding: 2px 10px; }
+  #counts { color: var(--dim); }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; padding: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--edge); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .path { font-size: 13px; color: var(--dim); word-break: break-all; user-select: all; }
+  .frame { background: #000; display: flex; align-items: center; justify-content: center; min-height: 220px; }
+  .frame img { max-width: 100%; max-height: 420px; display: block; cursor: zoom-in; }
+  .noprev { color: var(--dim); padding: 30px; text-align: center; }
+  .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .acts button.on[data-a=keep] { background: var(--move); color: var(--bg); }
+  .acts button.on[data-a=delete] { background: var(--hostile); color: var(--bg); }
+  .acts button.on[data-a=marlin] { background: var(--p1); color: var(--bg); }
+  .acts button.on[data-a=tori] { background: var(--body); color: var(--bg); }
+  textarea { width: 100%; min-height: 44px; resize: vertical; font-size: 15px; }
+  .saved { font-size: 12px; color: var(--dim); min-height: 14px; }
+  #pager { display: flex; gap: 10px; justify-content: center; align-items: center; padding: 0 0 24px; }
+  #msg { padding: 20px; color: var(--body); }
+  #zoom { position: fixed; inset: 0; background: #000e; display: none; align-items: center; justify-content: center; z-index: 5; cursor: zoom-out; }
+  #zoom img { max-width: 98vw; max-height: 98vh; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PHOTO BOARD</h1>
+  <span id="drive"></span>
+  <select id="folder" aria-label="Folder"><option value="">all folders</option></select>
+  <select id="show" aria-label="Show">
+    <option value="undecided">undecided</option>
+    <option value="">all</option>
+    <option value="keep">keep</option>
+    <option value="delete">delete</option>
+    <option value="marlin">to Marlin</option>
+    <option value="tori">Tori's</option>
+    <option value="noted">with a note</option>
+  </select>
+  <button id="rescan" title="Look at the drive again">↻ rescan</button>
+  <span id="counts"></span>
+</header>
+<div id="msg"></div>
+<main id="grid"></main>
+<div id="pager"><button id="prev">◀</button><span id="page"></span><button id="next">▶</button></div>
+<div id="zoom"><img alt=""></div>
+<script>
+(function () {
+  const PAGE = 48;
+  const ROOT = '/';   // no folder id starts with '/', so it can't collide
+  const ACTIONS = [['keep', 'KEEP'], ['delete', 'DELETE'], ['marlin', 'MOVE TO MARLIN'], ['tori', "TORI'S"]];
+  const $ = (id) => document.getElementById(id);
+  let items = [], drafts = {}, page = 0;
+
+  const el = (tag, props, kids) => {
+    const n = document.createElement(tag);
+    Object.assign(n, props || {});
+    (kids || []).forEach(k => n.append(k));
+    return n;
+  };
+  const fileUrl = (id) => '/api/photos/file?id=' + encodeURIComponent(id);
+  const mb = (b) => (b / 1048576).toFixed(1) + ' MB';
+
+  function shown() {
+    const f = $('folder').value, s = $('show').value;
+    return items.filter(it => {
+      // ROOT is the drive's own top level; '' means every folder.
+      if (f === ROOT ? it.folder !== '' : (f && it.folder !== f && !it.folder.startsWith(f + '/'))) return false;
+      const d = drafts[it.id] || {};
+      if (s === 'undecided') return !d.action;
+      if (s === 'noted') return !!d.note;
+      return !s || d.action === s;
+    });
+  }
+
+  function counts() {
+    const c = { keep: 0, delete: 0, marlin: 0, tori: 0 };
+    // Only photos on the drive now: drafts for files moved or deleted since don't count.
+    items.forEach(it => { const d = drafts[it.id]; if (d && d.action in c) c[d.action]++; });
+    const decided = c.keep + c.delete + c.marlin + c.tori;
+    $('counts').textContent = `${items.length} photos · ${items.length - decided} undecided · keep ${c.keep} · delete ${c.delete} · Marlin ${c.marlin} · Tori ${c.tori}`;
+  }
+
+  async function save(id, patch, status) {
+    status.textContent = 'saving…';
+    try {
+      const r = await fetch('/api/photos/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                    body: JSON.stringify(Object.assign({ id }, patch)) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      if (Object.keys(d.draft).length) drafts[id] = d.draft; else delete drafts[id];
+      status.textContent = 'saved';
+      counts();
+      return d.draft;
+    } catch (e) {
+      status.textContent = 'not saved: ' + e.message;
+      return null;
+    }
+  }
+
+  function card(it) {
+    const d = drafts[it.id] || {};
+    const status = el('div', { className: 'saved' });
+    const frame = el('div', { className: 'frame' });
+    if (it.viewable) {
+      const img = el('img', { loading: 'lazy', alt: it.id, src: fileUrl(it.id) });
+      img.addEventListener('click', () => { $('zoom').querySelector('img').src = img.src; $('zoom').style.display = 'flex'; });
+      img.addEventListener('error', () => frame.replaceChildren(el('div', { className: 'noprev', textContent: 'could not load' })));
+      frame.append(img);
+    } else {
+      frame.append(el('div', { className: 'noprev', textContent: 'no preview (' + it.id.split('.').pop().toUpperCase() + ')' }));
+    }
+    const acts = el('div', { className: 'acts' });
+    const paint = (action) => acts.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.a === action));
+    ACTIONS.forEach(([a, label]) => {
+      const b = el('button', { textContent: label });
+      b.dataset.a = a;
+      // Send the state wanted, never a toggle: lit means clear it, unlit means set it.
+      b.addEventListener('click', async () => {
+        const lit = b.classList.contains('on');
+        const r = await save(it.id, { action: lit ? null : a }, status);
+        if (r) paint(r.action);
+      });
+      acts.append(b);
+    });
+    paint(d.action);
+    const note = el('textarea', { placeholder: 'notes…', value: d.note || '', maxLength: 2000 });
+    let last = note.value;
+    note.addEventListener('blur', () => { if (note.value !== last) { last = note.value; save(it.id, { note: note.value }, status); } });
+    const meta = el('div', { className: 'path', textContent: `${mb(it.size)} · ${new Date(it.mtime * 1000).toISOString().slice(0, 10)}` });
+    return el('div', { className: 'card' }, [el('div', { className: 'path', textContent: it.path }), frame, acts, note, meta, status]);
+  }
+
+  function render() {
+    const list = shown();
+    const pages = Math.max(1, Math.ceil(list.length / PAGE));
+    page = Math.min(page, pages - 1);
+    $('grid').replaceChildren(...list.slice(page * PAGE, (page + 1) * PAGE).map(it => {
+      try { return card(it); }   // one odd file never stops the page drawing
+      catch (e) { return el('div', { className: 'card' }, [el('div', { className: 'path', textContent: it.path }),
+                                                          el('div', { className: 'noprev', textContent: 'could not show this file' })]); }
+    }));
+    $('page').textContent = `page ${page + 1} of ${pages} (${list.length} shown)`;
+    $('prev').disabled = page === 0;
+    $('next').disabled = page >= pages - 1;
+    counts();
+  }
+
+  async function load(rescan) {
+    $('msg').textContent = 'reading the drive…';
+    try {
+      const r = await fetch('/api/photos' + (rescan ? '?rescan=1' : ''));
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      items = d.items; drafts = d.drafts || {};
+      const dr = d.drive || {};
+      $('drive').textContent = `${dr.label || ''} · serial ${dr.serial || '?'} · ${dr.mount || ''}`;
+      const folders = [...new Set(items.map(i => i.folder))].sort();
+      const keep = $('folder').value;
+      $('folder').replaceChildren(el('option', { value: '', textContent: 'all folders' }),
+        ...folders.map(f => el('option', { value: f || ROOT, textContent: f || '(drive root)' })));
+      if (keep === ROOT ? folders.includes('') : folders.includes(keep)) $('folder').value = keep;
+      // A big drive is scanned in the background: show what's found so far and look again.
+      $('msg').textContent = d.scanning ? `still reading the drive… ${items.length} found so far`
+                                        : (items.length ? '' : 'No photos found on this drive.');
+      render();
+      if (d.scanning) setTimeout(() => load(false), 3000);
+    } catch (e) {
+      $('msg').textContent = 'Photo board: ' + e.message + '. It runs only while a drive is being sorted.';
+    }
+  }
+
+  $('folder').addEventListener('change', () => { page = 0; render(); });
+  $('show').addEventListener('change', () => { page = 0; render(); });
+  $('prev').addEventListener('click', () => { page--; render(); window.scrollTo(0, 0); });
+  $('next').addEventListener('click', () => { page++; render(); window.scrollTo(0, 0); });
+  $('rescan').addEventListener('click', () => load(true));
+  $('zoom').addEventListener('click', () => { $('zoom').style.display = 'none'; });
+  load(false);
+})();
+</script>
+</body>
+</html>
