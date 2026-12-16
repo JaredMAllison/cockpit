@@ -47,7 +47,7 @@ def post(url, payload, ctype="application/json", origin=None, raw=None):
 
 def test_each_destination(server):
     url, vault = server
-    status, body = post(url, {"to": "outbox", "note": "Tasks/x", "destination": "Bazza"})
+    status, body = post(url, {"to": "outbox", "note": "Tasks/x", "destination": "Workbench"})
     assert status == 200 and body["ok"] and (vault / body["written"]).read_text().endswith("body\n")
     status, body = post(url, {"to": "inbox", "note": "Tasks/x", "entry": "later"})
     assert status == 200 and (vault / "Inbox.md").read_text().endswith("later ([[Tasks/x]])\n")

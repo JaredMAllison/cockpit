@@ -47,8 +47,8 @@ def test_inbox_text_forms():
 
 
 def test_map_line():
-    assert rc.map_line("check this", "Hardware/bazza") == "- check this [[Hardware/bazza]]"
-    assert rc.map_line("", "Hardware/bazza") == "- [[Hardware/bazza]]"
+    assert rc.map_line("check this", "Hardware/workbench") == "- check this [[Hardware/workbench]]"
+    assert rc.map_line("", "Hardware/workbench") == "- [[Hardware/workbench]]"
 
 
 def test_append_to_open_changes_only_one_line():
@@ -74,10 +74,10 @@ def test_append_to_open_refuses_without_open():
 
 
 def test_outbox_note():
-    stem, text = rc.outbox_note("Outbox/bazza: key", "body text\n", "Bazza: PowerShell", "jared", NOW)
-    assert stem == "bazza-key-2026-12-15"
-    assert 'destination: "Bazza: PowerShell"' in text and "type: outbox" in text
-    assert "status: pending" in text and "Copied from [[Outbox/bazza: key]]" in text
+    stem, text = rc.outbox_note("Outbox/workbench: key", "body text\n", "Workbench: PowerShell", "alex", NOW)
+    assert stem == "workbench-key-2026-12-15"
+    assert 'destination: "Workbench: PowerShell"' in text and "type: outbox" in text
+    assert "status: pending" in text and "Copied from [[Outbox/workbench: key]]" in text
     assert text.endswith("body text\n")
 
 
@@ -95,15 +95,15 @@ def vault(tmp_path):
 
 
 def do(vault, **req):
-    return rc.copy(vault, vault / "System" / "SessionMaps", req, "jared", append_capture, now=NOW)
+    return rc.copy(vault, vault / "System" / "SessionMaps", req, "alex", append_capture, now=NOW)
 
 
 def test_outbox_whole_note_and_never_overwrites(vault):
-    r1 = do(vault, to="outbox", note="Tasks/x", destination="Bazza")
-    r2 = do(vault, to="outbox", note="Tasks/x", destination="Bazza")
+    r1 = do(vault, to="outbox", note="Tasks/x", destination="Workbench")
+    r2 = do(vault, to="outbox", note="Tasks/x", destination="Workbench")
     assert r1["written"] == "Outbox/x-2026-12-15.md" and r2["written"] == "Outbox/x-2026-12-15-2.md"
     text = (vault / r1["written"]).read_text()
-    assert 'author: "Jared"' in text                 # vault convention: the operator's name
+    assert 'author: "Alex"' in text                 # vault convention: the operator's name
     assert text.endswith("# X\nbody\n") and "title: x" not in text.split("---")[2]
 
 
@@ -183,8 +183,8 @@ def test_map_entry_still_one_line(vault):
 
 
 def test_outbox_keeps_unicode(vault):
-    r = do(vault, to="outbox", note="Tasks/x", destination="Bazza \u2014 PowerShell")
-    assert 'destination: "Bazza \u2014 PowerShell"' in (vault / r["written"]).read_text()
+    r = do(vault, to="outbox", note="Tasks/x", destination="Workbench \u2014 PowerShell")
+    assert 'destination: "Workbench \u2014 PowerShell"' in (vault / r["written"]).read_text()
 
 
 def test_non_utf8_note_refused(vault):
