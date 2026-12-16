@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-15 — Reader: COPY TO (clipboard, Outbox, session map, Inbox)
+
+- COPY TO beside MAP and BROWSE on Reader note pages. Clipboard is browser-only: the note body without frontmatter, or the selection inside the Reader. Outbox writes a new `Outbox/` note (never overwrites) with the destination you type and a `Copied from [[note]]` line. Map appends one line, your words plus the link, to the Open section of an open session map (amends the 2026-12-11 design: the cockpit may append, never edit). Inbox captures your words and the link through the inbox contract, with the selection quoted after them.
+- `POST /api/reader/copy` (256 KiB cap, existing POST guards); `holotable/reader_copy.py`; `holotable-ui/copy.js`. Spec: LMF `specs/006-reader-copy-to`.
+
 ## 2026-12-01 — Battle plan tile hides P1 names
 
 - In a tile (thumbnail), the Battle plan no longer draws P1 project names; the P1 markers still draw, so a P1 cannot fall out of sight. The focused project keeps its name in a tile. The hero is unchanged: P1 names always show.

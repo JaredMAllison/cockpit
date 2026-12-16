@@ -15,6 +15,8 @@ Four windows: **Spellbook** (the operator's ttyd terminal), **Engagement** (targ
 
 The top bar holds the mode switch, today's ADLs (click one when done; it goes through Marlin's `/done`), flotsam counts and service lights. `DEV` shows when `COCKPIT_ENV=dev`.
 
+The Reader has **COPY TO** on note pages: **Clipboard** (the body without frontmatter, or the selection), **Outbox** (a new `Outbox/` note with a destination you type, the body or the selection, and a link back), **Map** (your words and a link, one line at the end of Open on an open session map; several open maps: you pick) and **Inbox** (your words and a link through the inbox contract, the selection quoted). Spec: LMF `specs/006-reader-copy-to`; route `POST /api/reader/copy`.
+
 A task's intel panel has **SCAN**: it copies `/marlin-scan Tasks/<slug>.md` and puts Spellbook and the Reader side by side while the route is written.
 
 The holotable never writes the vault itself. Writes go through Spellbook, the scan skill, Marlin's mode and `/done` endpoints, and plot-on-contact (fills an empty `goal_date` only).

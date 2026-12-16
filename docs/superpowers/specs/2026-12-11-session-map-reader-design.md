@@ -21,6 +21,14 @@ in view, and its lines should lead to the work they name.
 5. An Open line with **no task** carries an indicator meaning **"goes to the inbox at
    close"**, on **open maps only** (a closed map has already been swept).
 
+### Amendment (operator, 2026-12-15): the cockpit may append one line
+
+Originally the cockpit only read maps; the assistant wrote them. **Reader "Copy to → Map"** (LMF spec
+`specs/006-reader-copy-to`) lets the cockpit **append exactly one line** to the **Open** section of an
+**open** map: `- <operator's words> [[note]]`. It never edits, moves or removes an existing line, and
+refuses a closed map or one with no `## Open`. Operator: "Append one line" and "Open" (2026-12-15).
+Code: `holotable/reader_copy.py`.
+
 ## Design
 
 ### Backend: `holotable/session_maps.py` (pure, tested)
