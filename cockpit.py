@@ -27,6 +27,7 @@ from holotable.search import search as holotable_search
 from holotable.view import clean_view
 from holotable.inbox_feed import build_feed, mark_seen
 from holotable.vault_tree import build_tree, resolver as vault_resolver
+from holotable.reader_copy import CopyError, copy as reader_copy
 from holotable.session_maps import MAP_ID, current as current_map, list_maps, next_step, read_map
 from urllib.parse import parse_qs, unquote
 
@@ -221,6 +222,7 @@ def _holotable_payload() -> dict:
 # the browser, read by Claude in Spellbook. Memory only; never the vault.
 _view_state: dict = {}
 VIEW_MAX_BYTES = 4096
+COPY_MAX_BYTES = 256 * 1024  # Reader copy: a selection or a note's worth of text
 
 # The photo board (photo_board/board.py) runs on the host only while the
 # operator sorts a drive. The cockpit passes its three routes through, so the
@@ -630,6 +632,9 @@ class CockpitHandler(BaseHTTPRequestHandler):
             code, ctype, body = _photo_proxy("/api/photos/draft", self.rfile.read(length) if length else b"{}")
             self._respond(code, body, ctype)
             return
+        if path == "/api/reader/copy" and length > COPY_MAX_BYTES:
+            self._respond(413, b"Too large")
+            return
         if path == "/api/holotable/view" and length > VIEW_MAX_BYTES:
             self._respond(413, b"Too large")
             return
@@ -674,6 +679,21 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 target.write_text(content, encoding="utf-8")
                 print(f"[cockpit] Wrote {len(content)}b → {rel}")
                 code, ctype, body = _json({"written": rel, "bytes": len(content)})
+            self._respond(code, body, ctype)
+
+        elif path == "/api/reader/copy":
+            # Copy to: Outbox, Inbox or a session map (spec LMF 006). The
+            # clipboard never reaches the server.
+            try:
+                result = reader_copy(VAULT, _session_maps_dir(), data, OPERATOR_NAME, append_capture)
+            except CopyError as e:
+                code, ctype, body = _json({"ok": False, "error": str(e)}, e.status)
+            except OSError as e:
+                # Fail loudly, as the inbox does: never let a copy look held.
+                code, ctype, body = _json({"ok": False, "error": str(e)}, 500)
+            else:
+                print(f"[cockpit] Copied {data.get('note')} → {result['written']}")
+                code, ctype, body = _json({"ok": True, **result})
             self._respond(code, body, ctype)
 
         elif path == "/api/vault/append-inbox":
