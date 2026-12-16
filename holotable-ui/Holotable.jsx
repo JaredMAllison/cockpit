@@ -225,9 +225,96 @@ function BackButton({ onClick, title, style }) {
   );
 }
 
+// Copy to (spec LMF 006): Clipboard, Outbox, Map, Inbox. The selection is
+// read when the menu opens, because clicking the menu clears it.
+function CopyTo({ noteId, text, readerRef }) {
+  const [open, setOpen] = React.useState(false);
+  const [pending, setPending] = React.useState(null);   // { to, prompt, selection, choice }
+  const [value, setValue] = React.useState('');
+  const [map, setMap] = React.useState(null);
+  const [busy, setBusy] = React.useState(false);
+  const [result, setResult] = React.useState(null);
+  React.useEffect(() => { setOpen(false); setPending(null); setResult(null); }, [noteId]);
+  const selection = () => H.selectionWithin(window.getSelection && window.getSelection(), readerRef.current);
+
+  const choose = (d, sel) => {
+    setOpen(false); setResult(null); setValue(''); setMap(null);
+    if (d.id === 'clipboard') {
+      const out = H.clipboardText(text, sel);
+      if (!navigator.clipboard) { setResult('not copied: this page has no clipboard access'); return; }
+      navigator.clipboard.writeText(out).then(() => setResult(H.resultText('clipboard', { ok: true })))
+        .catch(e => setResult(`not copied: ${e.message || 'the browser refused'}`));
+      return;
+    }
+    if (d.id === 'map') {
+      fetch('/api/sessionmaps').then(r => (r.ok ? r.json() : null)).then(list => {
+        const choice = H.mapChoice(list);
+        if (choice.kind === 'none') { setResult('not sent: no open session map'); return; }
+        setMap(choice.kind === 'one' ? choice.id : choice.ids[0]);
+        setPending({ to: d.id, prompt: d.prompt, selection: '', choice });
+      }).catch(() => setResult('not sent: could not read the session maps'));
+      return;
+    }
+    setPending({ to: d.id, prompt: d.prompt, selection: sel });
+  };
+
+  const send = () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    fetch('/api/reader/copy', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(H.copyRequest(pending.to, noteId, { selection: pending.selection, value, map })) })
+      .then(r => r.json().catch(() => ({ ok: false, error: `answer ${r.status}` })))
+      .then(res => { setResult(H.resultText(pending.to, res)); if (res && res.ok) setPending(null); })
+      .catch(e => setResult(`not sent: ${e.message}`))
+      .finally(() => setBusy(false));
+  };
+
+  const field = { fontFamily: FONT, fontSize: 16, background: C.bg, color: C.text, border: `1px solid ${C.edge}`, padding: '2px 6px' };
+  return (
+    <div style={{ position: 'relative' }}>
+      <button onMouseDown={(e) => { e.preventDefault(); }} onClick={() => { setOpen(o => !o); setPending(p => (open ? p : null)); }}
+              title="Copy this note somewhere" style={chipBtn}>COPY TO</button>
+      {open && (
+        <div style={{ position: 'absolute', right: 0, top: 26, zIndex: 4, background: '#061820f2', border: `1px solid ${C.edge}`, padding: 4, minWidth: 130 }}>
+          {H.COPY_DESTINATIONS.map(d => (
+            <button key={d.id} onMouseDown={(e) => { e.preventDefault(); choose(d, selection()); }}
+                    style={{ ...linkBtn, display: 'block', width: '100%', textAlign: 'left' }}>{d.label}</button>
+          ))}
+        </div>
+      )}
+      {pending && (
+        <div style={{ position: 'absolute', right: 0, top: 26, zIndex: 4, background: '#061820f2', border: `1px solid ${C.edge}`, padding: 8, width: 340, fontSize: 16 }}>
+          <div style={{ color: C.move, marginBottom: 4 }}>
+            {pending.to.toUpperCase()}{pending.selection ? ' · with the selection' : ''}
+          </div>
+          {pending.choice && pending.choice.kind === 'pick' && (
+            <select value={map || ''} onChange={e => setMap(e.target.value)} style={{ ...field, width: '100%', marginBottom: 4 }}>
+              {pending.choice.ids.map(id => <option key={id} value={id}>{id}</option>)}
+            </select>
+          )}
+          <input autoFocus value={value} placeholder={pending.prompt} onChange={e => setValue(e.target.value)}
+                 onKeyDown={e => { if (e.key === 'Enter') send(); if (e.key === 'Escape') setPending(null); }}
+                 style={{ ...field, width: '100%', boxSizing: 'border-box' }} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+            <button onClick={send} disabled={busy} style={chipBtn}>{busy ? 'SENDING…' : 'SEND'}</button>
+            <button onClick={() => setPending(null)} style={chipBtn}>CANCEL</button>
+          </div>
+        </div>
+      )}
+      {result && (
+        <div onClick={() => setResult(null)} title="Dismiss"
+             style={{ position: 'absolute', right: 0, top: 26, zIndex: 3, whiteSpace: 'nowrap', fontSize: 16, cursor: 'pointer',
+                      color: result.startsWith('not ') ? C.hostile : C.move, background: '#061820e6', padding: '1px 6px',
+                      display: pending ? 'none' : 'block' }}>{result}</div>
+      )}
+    </div>
+  );
+}
+
 // The Reader: a note as text blocks. Never markup (see intel.js).
 function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMap }) {
   const [state, setState] = React.useState({ text: null, error: null, links: [] });
+  const readerRef = React.useRef(null);
   const browsing = !noteId || noteId === H.BROWSE;
   const mapping = H.isMapPage(noteId);
   React.useEffect(() => {
@@ -261,9 +348,10 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
   if (browsing) return <VaultBrowser onOpen={onOpen} canBack={canBack} onBack={onBack} onMap={onMap} />;
   if (mapping) return <SessionMapView mapId={H.mapIdOf(noteId)} onOpen={onOpen} onMap={onMap} canBack={canBack} onBack={onBack} onBrowse={onBrowse} />;
   return (
-    <div className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
+    <div ref={readerRef} className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
       {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
       <div style={{ position: 'absolute', zIndex: 3, top: 8, right: 14, display: 'flex', gap: 8 }}>
+        {state.text !== null && <CopyTo noteId={noteId} text={state.text} readerRef={readerRef} />}
         {onMap && <button onClick={() => onMap()} title="This session's map" style={chipBtn}>MAP</button>}
         {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={chipBtn}>BROWSE</button>}
       </div>

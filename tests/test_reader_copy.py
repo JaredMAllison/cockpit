@@ -103,6 +103,7 @@ def test_outbox_whole_note_and_never_overwrites(vault):
     r2 = do(vault, to="outbox", note="Tasks/x", destination="Bazza")
     assert r1["written"] == "Outbox/x-2026-12-15.md" and r2["written"] == "Outbox/x-2026-12-15-2.md"
     text = (vault / r1["written"]).read_text()
+    assert 'author: "Jared"' in text                 # vault convention: the operator's name
     assert text.endswith("# X\nbody\n") and "title: x" not in text.split("---")[2]
 
 

@@ -151,7 +151,7 @@ def copy(vault: Path, maps_dir: Path, req, operator: str, capture,
     if to == "outbox":
         destination = _one_line(req.get("destination"), "destination", required=True)
         content = selection if selection.strip() else strip_frontmatter(source.read_text(encoding="utf-8"))
-        stem, text = outbox_note(note, content, destination, operator, now)
+        stem, text = outbox_note(note, content, destination, operator.title(), now)
         out = vault / "Outbox"
         out.mkdir(parents=True, exist_ok=True)
         path, n = out / f"{stem}.md", 2
