@@ -688,6 +688,8 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 result = reader_copy(VAULT, _session_maps_dir(), data, OPERATOR_NAME, append_capture)
             except CopyError as e:
                 code, ctype, body = _json({"ok": False, "error": str(e)}, e.status)
+            except UnicodeDecodeError:
+                code, ctype, body = _json({"ok": False, "error": "not UTF-8 text"}, 422)
             except OSError as e:
                 # Fail loudly, as the inbox does: never let a copy look held.
                 code, ctype, body = _json({"ok": False, "error": str(e)}, 500)

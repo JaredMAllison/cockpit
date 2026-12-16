@@ -64,12 +64,12 @@ def outbox_note(note: str, content: str, destination: str, operator: str,
     stem = _UNSAFE.sub("-", Path(note).name).strip("-") or "note"
     text = (
         "---\n"
-        f"title: {json.dumps('Copy of ' + Path(note).name)}\n"
+        f"title: {json.dumps('Copy of ' + Path(note).name, ensure_ascii=False)}\n"
         "type: outbox\n"
-        f"destination: {json.dumps(destination)}\n"
+        f"destination: {json.dumps(destination, ensure_ascii=False)}\n"
         f"created: {now.strftime('%Y-%m-%d')}\n"
         "status: pending\n"
-        f"author: {json.dumps(operator)}\n"
+        f"author: {json.dumps(operator, ensure_ascii=False)}\n"
         "---\n\n"
         f"Copied from [[{note}]] on {now.strftime('%Y-%m-%d %H:%M')}.\n\n"
         f"{content.rstrip()}\n"
@@ -150,7 +150,10 @@ def copy(vault: Path, maps_dir: Path, req, operator: str, capture,
 
     if to == "outbox":
         destination = _one_line(req.get("destination"), "destination", required=True)
-        content = selection if selection.strip() else strip_frontmatter(source.read_text(encoding="utf-8"))
+        try:
+            content = selection if selection.strip() else strip_frontmatter(source.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            raise CopyError(422, "that note is not UTF-8 text")
         stem, text = outbox_note(note, content, destination, operator.title(), now)
         out = vault / "Outbox"
         out.mkdir(parents=True, exist_ok=True)
@@ -161,21 +164,33 @@ def copy(vault: Path, maps_dir: Path, req, operator: str, capture,
             f.write(text)
         return {"to": "outbox", "written": f"Outbox/{path.name}"}
 
-    entry = _one_line(req.get("entry"), "entry", required=False)
-
     if to == "inbox":
+        # Verbatim (decision 5): no strip, line breaks allowed; the contract
+        # sends multi-line text to an Inbox/ payload.
+        entry = req.get("entry") if isinstance(req.get("entry"), str) else ""
+        if len(entry) > MAX_FIELD * 20:
+            raise CopyError(400, "entry is too long")
+        entry = "" if not entry.strip() else entry
         payload = capture(vault / "Inbox.md", inbox_text(entry, note, selection), author=operator.title())
         return {"to": "inbox", "written": "Inbox.md", "payload": payload.name if payload else None}
 
+    entry = _one_line(req.get("entry"), "entry", required=False)
     map_id = req.get("map")
     if not isinstance(map_id, str) or not MAP_ID.match(map_id):
         raise CopyError(400, "bad map id")
     path = maps_dir / f"{map_id}.md"
     if not path.is_file():
         raise CopyError(404, "map not found")
-    text = path.read_text(encoding="utf-8")
+    before = path.stat()
+    with path.open(encoding="utf-8", newline="") as f:   # keep CRLF as CRLF: no other byte may change
+        text = f.read()
     meta, _ = _split(text)
     if _status(meta) != "open":
         raise CopyError(409, "that map is closed")
-    _write_atomic(path, append_to_open(text, map_line(entry, note)))
+    line = map_line(entry, note) + ("\r" if "\r\n" in text else "")
+    new = append_to_open(text, line)
+    now_stat = path.stat()
+    if (now_stat.st_mtime_ns, now_stat.st_size) != (before.st_mtime_ns, before.st_size):
+        raise CopyError(409, "the map changed while sending; try again")   # never clobber the assistant's edit
+    _write_atomic(path, new)
     return {"to": "map", "written": f"System/SessionMaps/{path.name}", "map": map_id}

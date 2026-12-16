@@ -234,20 +234,23 @@ function CopyTo({ noteId, text, readerRef }) {
   const [map, setMap] = React.useState(null);
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState(null);
-  React.useEffect(() => { setOpen(false); setPending(null); setResult(null); }, [noteId]);
+  const ticket = React.useRef(0);   // a slow map-list answer must not reopen a panel the operator left
+  React.useEffect(() => { ticket.current++; setOpen(false); setPending(null); setResult(null); }, [noteId]);
   const selection = () => H.selectionWithin(window.getSelection && window.getSelection(), readerRef.current);
 
   const choose = (d, sel) => {
-    setOpen(false); setResult(null); setValue(''); setMap(null);
+    const mine = ++ticket.current;
+    setOpen(false); setResult(null); setValue(''); setMap(null); setPending(null);
     if (d.id === 'clipboard') {
       const out = H.clipboardText(text, sel);
       if (!navigator.clipboard) { setResult('not copied: this page has no clipboard access'); return; }
-      navigator.clipboard.writeText(out).then(() => setResult(H.resultText('clipboard', { ok: true })))
+      navigator.clipboard.writeText(out).then(() => setResult(sel && sel.trim() ? 'copied the selection' : 'copied the note'))
         .catch(e => setResult(`not copied: ${e.message || 'the browser refused'}`));
       return;
     }
     if (d.id === 'map') {
       fetch('/api/sessionmaps').then(r => (r.ok ? r.json() : null)).then(list => {
+        if (mine !== ticket.current) return;
         const choice = H.mapChoice(list);
         if (choice.kind === 'none') { setResult('not sent: no open session map'); return; }
         setMap(choice.kind === 'one' ? choice.id : choice.ids[0]);
@@ -297,8 +300,9 @@ function CopyTo({ noteId, text, readerRef }) {
                  style={{ ...field, width: '100%', boxSizing: 'border-box' }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
             <button onClick={send} disabled={busy} style={chipBtn}>{busy ? 'SENDING…' : 'SEND'}</button>
-            <button onClick={() => setPending(null)} style={chipBtn}>CANCEL</button>
+            <button onClick={() => { setPending(null); setResult(null); }} style={chipBtn}>CANCEL</button>
           </div>
+          {result && <div style={{ marginTop: 6, color: result.startsWith('not ') ? C.hostile : C.move }}>{result}</div>}
         </div>
       )}
       {result && (

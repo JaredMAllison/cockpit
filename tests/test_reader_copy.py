@@ -160,3 +160,35 @@ def test_note_guards(vault, note, status):
 def test_unknown_destination(vault):
     with pytest.raises(CopyError):
         do(vault, to="email", note="Tasks/x")
+
+
+def test_map_keeps_crlf(vault):
+    path = vault / "System" / "SessionMaps" / "2026-12-15-01.md"
+    crlf = MAP.replace("\n", "\r\n").encode()
+    path.write_bytes(crlf)
+    do(vault, to="map", note="Tasks/x", entry="look", map="2026-12-15-01")
+    out = path.read_bytes()
+    assert out == crlf.replace(b"- second open\r\n", b"- second open\r\n- look [[Tasks/x]]\r\n")
+
+
+def test_inbox_entry_verbatim_and_multiline(vault):
+    r = do(vault, to="inbox", note="Tasks/x", entry="  line one\nline two  ")
+    payload = (vault / "Inbox" / r["payload"]).read_text()
+    assert payload.split("---\n\n", 1)[1] == "  line one\nline two   ([[Tasks/x]])"
+
+
+def test_map_entry_still_one_line(vault):
+    with pytest.raises(CopyError):
+        do(vault, to="map", note="Tasks/x", entry="a\nb", map="2026-12-15-01")
+
+
+def test_outbox_keeps_unicode(vault):
+    r = do(vault, to="outbox", note="Tasks/x", destination="Bazza \u2014 PowerShell")
+    assert 'destination: "Bazza \u2014 PowerShell"' in (vault / r["written"]).read_text()
+
+
+def test_non_utf8_note_refused(vault):
+    (vault / "Tasks" / "bin.md").write_bytes(b"\xff\xfe bad")
+    with pytest.raises(CopyError) as e:
+        do(vault, to="outbox", note="Tasks/bin", destination="d")
+    assert e.value.status == 422
