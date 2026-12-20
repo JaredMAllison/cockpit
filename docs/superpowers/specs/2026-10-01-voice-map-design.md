@@ -166,7 +166,7 @@ Every such instance found while implementing is examined then and resolved as **
 
 - No Marlin names in section code; sections read LMF vault conventions (task frontmatter).
 - Which sections, order, URLs and tokens are instance config.
-- 🌱 **Seeded:** promote `map` to an LMF feature (`~/git/lmf/features/`, with a spec). **Trigger:** a second instance wants a map (Tori's cockpit `:9200`; Jason's LMF kit).
+- 🌱 **Seeded:** promote `map` to an LMF feature (`~/git/lmf/features/`, with a spec). **Trigger:** a second instance wants a map (Robin's cockpit `:9200`; Sam's LMF kit).
 
 ## Open
 

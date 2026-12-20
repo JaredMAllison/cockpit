@@ -164,8 +164,8 @@ def test_every_local_script_the_page_names_exists():
 
 - [ ] **Step 1: STOP — confirm with the operator.**
 - [ ] **Step 2: Gate.** `git -C ~/git/cockpit status --porcelain` — Expected: empty. `SHA=$(git -C ~/git/cockpit rev-parse HEAD)`.
-- [ ] **Step 3: Rollback tags.** `docker tag git-cockpit:latest git-cockpit:pre-holotable` and `docker tag git-cockpit-tori:latest git-cockpit-tori:pre-holotable`.
-- [ ] **Step 4: Build.** `docker build --label org.opencontainers.image.revision=$SHA -t git-cockpit:latest -t git-cockpit-tori:latest ~/git/cockpit`, then `docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-tori`.
-- [ ] **Step 5: Verify** inside each container network via the auth front: `curl -s -u` is not available to the assistant, so check the containers directly: `docker exec git-cockpit-1 python -c` fetching `http://localhost:8080/`, `/api/holotable`, `/api/operator` (Expected: holotable page; contacts list; `jared`/7682). Same for `git-cockpit-tori-1` (Expected: `tori`/7683). `docker inspect` shows the revision label equal to `$SHA`.
+- [ ] **Step 3: Rollback tags.** `docker tag git-cockpit:latest git-cockpit:pre-holotable` and `docker tag git-cockpit-robin:latest git-cockpit-robin:pre-holotable`.
+- [ ] **Step 4: Build.** `docker build --label org.opencontainers.image.revision=$SHA -t git-cockpit:latest -t git-cockpit-robin:latest ~/git/cockpit`, then `docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-robin`.
+- [ ] **Step 5: Verify** inside each container network via the auth front: `curl -s -u` is not available to the assistant, so check the containers directly: `docker exec git-cockpit-1 python -c` fetching `http://localhost:8080/`, `/api/holotable`, `/api/operator` (Expected: holotable page; contacts list; `jared`/7682). Same for `git-cockpit-robin-1` (Expected: `robin`/7683). `docker inspect` shows the revision label equal to `$SHA`.
 - [ ] **Step 6:** Operator opens `:9100`: one screen, Spellbook as a window.
 - [ ] **Step 7: Docs.** the vault host port map (9100/9200 serve the holotable; rollback commands), vault task `design-project-visualizer.md` (cutover recorded), commit on the vault branch.

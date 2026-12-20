@@ -71,7 +71,7 @@ Named so an executor does not build them and does not think they were forgotten:
 - **Judgment overlays.** Payload ships `overlays: []`; no producer.
 - **Knowledge Loom graph edges** drawn over the map.
 - **TTF balloon drift** measure.
-- **A map for Tori's cockpit (`:9200`).** Spec open question 4; ADR-057 does not rule, and the 2026-08-07 "HUDs are private" argument suggests per-operator maps. Not decided here.
+- **A map for Robin's cockpit (`:9200`).** Spec open question 4; ADR-057 does not rule, and the 2026-08-07 "HUDs are private" argument suggests per-operator maps. Not decided here.
 
 ---
 
@@ -1339,7 +1339,7 @@ collector, because the cockpit container has only the vault mounted and no
 Docker socket. 41 unit tests over the pure derivation layer.
 
 Deferred to v2: detail zoom, judgment overlays, Loom edges, TTF balloon drift,
-Tori's map.
+Robin's map.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
 ```
@@ -1360,7 +1360,7 @@ Proven with the shipped defaults: `regions: {machine: 21}`, **zero work cells**,
 
 ⚠️ **A host-side smoke test cannot catch this**, because on the host the overrides are supplied on the command line. That is exactly how it was missed during the build.
 
-**Edit `~/git/docker-compose.yml`** — the operator's deploy file, outside this repo — adding to **both** `cockpit` and `cockpit-tori`:
+**Edit `~/git/docker-compose.yml`** — the operator's deploy file, outside this repo — adding to **both** `cockpit` and `cockpit-robin`:
 
 ```yaml
     extra_hosts:
@@ -1421,10 +1421,10 @@ Expect both regions populated. Work cells at zero means the env did not take.
 
 Per ADR-055, production images build from a committed ref, never a dirty tree.
 
-**Both cockpit services rebuild.** Operator decision, 2026-09-04: *"Rebuild both. Tori's cockpit is her specific window into My Exobrain. Its not a shared surface for her material also. Its all me and she is another operator."* This resolves the design spec's open question 4. The "HUDs do not federate" argument concerned a surface accruing **other people's** state; `cockpit-tori` mounts the same vault and shows only Jared's material, so the concern does not apply — this is one private HUD viewed through a second operator's window, not a federated one. After merge, rebuild and restart the cockpit container:
+**Both cockpit services rebuild.** Operator decision, 2026-09-04: *"Rebuild both. Robin's cockpit is her specific window into My Exobrain. Its not a shared surface for her material also. Its all me and she is another operator."* This resolves the design spec's open question 4. The "HUDs do not federate" argument concerned a surface accruing **other people's** state; `cockpit-robin` mounts the same vault and shows only Jared's material, so the concern does not apply — this is one private HUD viewed through a second operator's window, not a federated one. After merge, rebuild and restart the cockpit container:
 
 ```bash
-cd ~/git && docker compose build cockpit cockpit-tori && docker compose up -d cockpit cockpit-tori
+cd ~/git && docker compose build cockpit cockpit-robin && docker compose up -d cockpit cockpit-robin
 ```
 
 Then enable the collector timer against the merged path:

@@ -62,7 +62,7 @@ if not _operator_agent_path.is_relative_to(VAULT / "System" / "Users"):
     sys.exit(1)
 OPERATOR_AGENT = _operator_agent_path.read_text(encoding="utf-8") if _operator_agent_path.is_file() else None
 
-TTYD_PORTS = {"jared": 7682, "tori": 7683}
+TTYD_PORTS = {"jared": 7682}  # a second operator's port was removed with their cockpit (2026-12-07)
 # No fallback: an unmapped operator gets None, and the client keeps the terminal
 # shut. Defaulting here would hand a new operator someone else's shell.
 TTYD_PORT = TTYD_PORTS.get(OPERATOR_NAME)

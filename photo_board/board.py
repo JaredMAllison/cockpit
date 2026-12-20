@@ -42,7 +42,7 @@ VIEWABLE = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif"}
 SKIP_DIRS = {"$recycle.bin", "system volume information", "steamlibrary", "steamapps",
              "windowsapps", "wpsystem", "program files", "program files (x86)", ".git",
              "node_modules", "found.000", "lost+found"}
-ACTIONS = {"keep", "delete", "marlin", "tori"}
+ACTIONS = {"keep", "delete", "marlin", "partner"}
 NOTE_MAX = 2000
 BODY_MAX = 8192
 

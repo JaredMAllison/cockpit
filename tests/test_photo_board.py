@@ -53,8 +53,8 @@ def test_drafts_set_exact_state_and_persist(tmp_path):
     assert d.set("a.jpg", action=None) == {"note": "Mum's birthday"}
     assert d.set("a.jpg", note="  ") == {}
     assert "a.jpg" not in Drafts(p).data
-    d.set("b.jpg", action="tori")
-    assert Drafts(p).data == {"b.jpg": {"action": "tori"}}
+    d.set("b.jpg", action="partner")
+    assert Drafts(p).data == {"b.jpg": {"action": "partner"}}
     with pytest.raises(ValueError):
         d.set("b.jpg", action="burn")
     with pytest.raises(ValueError):
