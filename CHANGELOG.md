@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 — Engagement: a "locked" state (red means behind *and* actionable now)
+
+- A target that would be off track but can't be acted on right now is **locked** instead of hostile: lavender, no pulse, 🔒 in the target list, counted apart on the forecast line (`· N LOCKED`). Can't act now means: `available_from` is in the future; the context includes `business-hours` and it's outside Mon–Fri 09:00–17:00 (no holiday list); or the next step is a `⏳` hold still inside its chase days (or the task is `waiting` inside them). The reason says when it opens.
+- Only a forecast is ever locked. A miss (overdue, a dated step past its date, a hold or waiting task silent too long) stays hostile, and so does a target that only opens after it is due (`opens_after_due`: re-date it). A target due today stays red all day when it can be acted on (the 2026-11-28 ruling, kept).
+- Operator, 2026-12-20: *"It seems like there are hostile dots that I cant do anything about."* An event later today (`start_time`) is not a lock (operator's call). Pacing by task size is deferred until after a week of use.
+- `holotable/contacts.py` (`_lock`, `_business_open`), forecast `locked` count and status, layer order, UI palette/legend/filters/target list; `tests/test_holotable_locked.py`.
+
 ## 2026-12-15 — Reader: COPY TO (clipboard, Outbox, session map, Inbox)
 
 - COPY TO beside MAP and BROWSE on Reader note pages. Clipboard is browser-only: the note body without frontmatter, or the selection inside the Reader. Outbox writes a new `Outbox/` note (never overwrites) with the destination you type and a `Copied from [[note]]` line. Map appends one line, your words plus the link, to the Open section of an open session map (amends the 2026-12-11 design: the cockpit may append, never edit). Inbox captures your words and the link through the inbox contract, with the selection quoted after them.

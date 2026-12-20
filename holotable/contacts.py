@@ -13,6 +13,13 @@ Layer rule, first match wins:
              target in the ring whose undated move-steps left don't fit the
              days left at the assumed pace (today counts for later targets;
              a target due today with any move-step left is hostile)
+  locked     would be hostile, but can't be acted on right now (operator,
+             2026-12-20: "red means behind and actionable now"): not
+             available yet, its business hours are closed, or its next step
+             is a hold still inside its chase days. Only a forecast is ever
+             locked: a miss (overdue, a dated step past its date, a hold or
+             waiting task silent too long) stays hostile, and so does a target
+             that only opens after it is due (re-dating it is the action).
   due        a step dated today, before the red hour: today's commitment, amber
   move       scanned, has a next move-step, and in the ring or a P1 project
   blip       unscanned and in the ring
@@ -20,7 +27,7 @@ Layer rule, first match wins:
   unplotted  everything else
 """
 import math
-from datetime import date
+from datetime import date, datetime, timedelta
 from .projects import normalize_priority
 
 
@@ -35,6 +42,72 @@ def _iso(raw):
         return date.fromisoformat(str(raw)), False
     except ValueError:
         return None, True
+
+
+def _business_open(day: date, hour: int | None) -> datetime | None:
+    """The next moment business hours are open, at or after `day` `hour`.
+
+    None means open now. Mon-Fri 09:00-17:00, no holiday list (operator,
+    2026-12-20). With no hour given only the weekday counts.
+    """
+    open_h, close_h = BUSINESS_HOURS
+    if day.weekday() < 5:
+        if hour is None or open_h <= hour < close_h:
+            return None
+        if hour < open_h:
+            return datetime(day.year, day.month, day.day, open_h)
+    d = day + timedelta(days=1)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return datetime(d.year, d.month, d.day, open_h)
+
+
+BUSINESS_HOURS = (9, 17)
+
+
+def _contexts(raw) -> set[str]:
+    if isinstance(raw, str):
+        return {raw.strip().lower()}
+    if isinstance(raw, list):
+        return {str(x).strip().lower() for x in raw}
+    return set()
+
+
+def _lock(task: dict, steps: list[dict], today: date, hour: int | None, cfg: dict, why: list):
+    """Why this target can't be acted on right now: (opens, waiting), or None.
+
+    `opens` is a date or datetime when time is the lock; `waiting` is the text
+    of what it waits on when someone else is the lock.
+    """
+    opens = None
+    avail, bad = _iso(task.get("available_from"))
+    if avail and avail > today:
+        opens = avail
+    if "business-hours" in _contexts(task.get("context")):
+        if opens is not None:
+            at = _business_open(opens, 0)
+            opens = at or opens
+        else:
+            opens = _business_open(today, hour)
+
+    waiting = None
+    nxt = next((s for s in steps if not s["done"]), None)
+    if nxt and nxt["type"] == "hold" and nxt["since"]:
+        chase = nxt["chase_days"] or cfg["chase_days"]
+        if (today - nxt["since"]).days <= chase:
+            waiting = nxt["text"]
+    if waiting is None and task.get("status") == "waiting":
+        since, _ = _iso(task.get("waiting_since"))
+        if since and (today - since).days <= cfg["chase_days"]:
+            waiting = f"waiting since {since.isoformat()}"
+
+    if opens is None and waiting is None:
+        return None
+    return opens, waiting
+
+
+def _stamp(opens) -> str:
+    return opens.strftime("%Y-%m-%d %H:%M") if isinstance(opens, datetime) else opens.isoformat()
 
 
 def _priority(project_name: str, projects: list[dict]):
@@ -68,9 +141,13 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
     move = undone_moves[0]["text"] if undone_moves else None
 
     hostile = False
+    missed = False  # a date already passed: never locked, because re-dating is always possible
     due_today = False
+    avail_raw = task.get("available_from")
+    if _iso(avail_raw)[1]:
+        why.append(_why("invalid_available_from", avail_raw, "frontmatter available_from"))
     if goal and goal < today:
-        hostile = True
+        hostile = missed = True
         why.append(_why("overdue_days", (today - goal).days, "goal_date"))
 
     # Dated steps, `(by YYYY-MM-DD)`, are scheduled: the operator has committed
@@ -90,7 +167,7 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         why.append(_why("dated_steps", len(dated), "route checklist"))
         why.append(_why("next_dated", nxt.isoformat(), "step anchor"))
         if nxt < today:
-            hostile = True
+            hostile = missed = True
             why.append(_why("dated_step_overdue_days", (today - nxt).days, "step anchor"))
         elif nxt == today:
             # Due today (operator, 2026-12-10, option 2): amber through the day,
@@ -118,7 +195,7 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         silent = (today - s["since"]).days
         chase = s["chase_days"] or cfg["chase_days"]
         if silent > chase:
-            hostile = True
+            hostile = missed = True
             why.append(_why("hold_silent_days", silent, f"hold: {s['text']}"))
         else:
             hold_days_left += chase - silent
@@ -130,7 +207,7 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         elif not since:
             why.append(_why("no_since", "waiting", "status waiting with no waiting_since"))
         elif since and (today - since).days > cfg["chase_days"]:
-            hostile = True
+            hostile = missed = True
             why.append(_why("waiting_days", (today - since).days, "waiting_since"))
 
     if scanned and in_ring and goal and goal >= today:
@@ -150,9 +227,26 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
                 why.append(_why("hold_days_left", hold_days_left, "open holds' remaining allowance"))
             why.append(_why("days_left", days_left, "goal_date" if days_left == 0 else "goal_date, today included"))
 
+    locked = False
+    if hostile and not missed:
+        lock = _lock(task, steps, today, hour, cfg, why)
+        if lock:
+            opens, waiting = lock
+            opens_day = opens.date() if isinstance(opens, datetime) else opens
+            if opens is not None and goal and opens_day > goal:
+                why.append(_why("opens_after_due", _stamp(opens), "available_from / business hours"))
+            else:
+                locked = True
+                if opens is not None:
+                    why.append(_why("locked_until", _stamp(opens), "available_from / business hours"))
+                if waiting is not None:
+                    why.append(_why("locked_waiting", waiting, "next step is a hold"))
+
     priority = _priority(task.get("project"), projects)
     if goal and (today - goal).days > cfg["derelict_days"]:
         layer = "derelict"
+    elif locked:
+        layer = "locked"
     elif hostile:
         layer = "hostile"
     elif due_today:

@@ -263,3 +263,21 @@ test('due: amber, labelled, live, and its reasons read plainly', () => {
       why: [{ measure: 'dated_step_due_today', value: 1 }] }] });
   assert.equal(rows[0].reason, 'step due today');
 });
+
+test('locked: its own colour, labelled, live, counted on the forecast line, reasons read plainly', () => {
+  const M = require('../holotable-ui/model.js');
+  const F = require('../holotable-ui/filters.js');
+  assert.equal(M.styleFor('locked').color, '#a99cf0');
+  assert.equal(M.styleFor('locked').pulse, false);
+  assert.ok(F.LIVE_LAYERS.includes('locked'));
+  assert.equal(M.forecastText({ forecast: { in_range: 5, on_track: 2, uncertain: 0, locked: 2 } }),
+    'TARGETS: 2 OF 5 ON TRACK · 2 LOCKED');
+  const rows = M.targetRows({ forecast: { targets: [{ id: 'a', status: 'locked' }, { id: 'b', status: 'off' }] }, contacts: [
+    { id: 'a', label: 'A', date: '2026-12-21', trajectory: { days_out: 1 },
+      why: [{ measure: 'locked_until', value: '2026-12-21 09:00' }] },
+    { id: 'b', label: 'B', date: '2026-12-20', trajectory: { days_out: 0 },
+      why: [{ measure: 'opens_after_due', value: '2026-12-21 09:00' }] }] });
+  assert.equal(rows[0].mark, '🔒');
+  assert.equal(rows[0].reason, 'opens 2026-12-21 09:00');
+  assert.equal(rows[1].reason, "opens 2026-12-21 09:00, after it's due: re-date");
+});

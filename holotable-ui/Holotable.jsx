@@ -126,7 +126,7 @@ function ForecastLine({ payload, error, hero, open, onToggle }) {
 
 // The targets behind the forecast count, worst first (design 2026-11-30).
 // Vault text renders as React text only.
-const TARGET_COLOR = { off: C.hostile, uncertain: C.dim, on: C.move };
+const TARGET_COLOR = { off: C.hostile, locked: '#a99cf0', uncertain: C.dim, on: C.move };
 function TargetList({ rows, onSelect }) {
   return (
     <div data-map-occluder className="holo-scroll" style={{ position: 'absolute', left: 14, top: 50, maxWidth: '62%', maxHeight: '45%',
@@ -146,7 +146,7 @@ function TargetList({ rows, onSelect }) {
 }
 
 // The legend is the layer switch: click a layer to show or hide it on this map.
-const LEGEND = [['hostile', C.hostile], ['due', '#ff9f43'], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
+const LEGEND = [['hostile', C.hostile], ['due', '#ff9f43'], ['locked', '#a99cf0'], ['move', C.move], ['body', C.body], ['blip', C.dim], ['unplotted', C.dim], ['derelict', C.grey]];
 function Legend({ kind, focus, onToggle }) {
   return (
     <div data-map-occluder style={{ position: 'absolute', left: 12, bottom: 6, fontSize: 16, zIndex: 2 }}>

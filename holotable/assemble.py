@@ -11,7 +11,7 @@ from .routes import parse_route, parse_scan_open, parse_unknowns
 
 # Mothballed = indefinitely parked, no intention to resume (marlin-adr-061).
 OFF_MAP_STATUSES = {"mothballed", "done", "cancelled"}
-LAYER_ORDER = {"hostile": 0, "due": 1, "move": 2, "blip": 3, "body": 4, "unplotted": 5, "derelict": 6}
+LAYER_ORDER = {"hostile": 0, "due": 1, "locked": 2, "move": 3, "blip": 4, "body": 5, "unplotted": 6, "derelict": 7}
 
 
 def _sort_key(c):
