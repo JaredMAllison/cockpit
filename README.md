@@ -5,6 +5,10 @@
 
 The holotable: one screen for the Marlin/LMF stack (marlin-adr-080). No panel switching, no build step.
 
+![The holotable, with the Engagement radar as the main view](docs/images/holotable-demo.png)
+
+*Demo data: a made-up vault, not a real one. Engagement radar as the main view; Battle Plan and the vault Reader at the side.*
+
 Served by `cockpit.py` (Python `http.server`). `/` serves `holotable.html`. All UI is React 18 via unpkg CDN with Babel standalone, plus three.js for the maps: edit and reload, no compilation.
 
 ---
