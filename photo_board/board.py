@@ -13,7 +13,7 @@ It binds one address (the deck's WireGuard address in practice). The cockpit
 proxies /api/photos/* to it, so screens reach it only through the cockpit's
 login. Spec: docs/superpowers/specs/2026-12-11-photo-board-design.md.
 
-Usage: python3 board.py --root /run/media/deck/<label> [--bind 10.77.0.1] [--port 7850]
+Usage: python3 board.py --root /run/media/deck/<label> [--bind 198.51.100.1] [--port 7850]
 """
 from __future__ import annotations
 

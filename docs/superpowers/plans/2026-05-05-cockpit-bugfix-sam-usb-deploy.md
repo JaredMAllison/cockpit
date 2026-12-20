@@ -480,13 +480,13 @@ gh pr merge --squash --auto
 
 - [ ] **Step 4: Pull on Gretchen and restart cockpit service**
 ```bash
-ssh jared@10.0.0.8 "cd ~/git/cockpit && git pull && systemctl --user restart cockpit.service && systemctl --user is-active cockpit.service"
+ssh jared@192.0.2.8 "cd ~/git/cockpit && git pull && systemctl --user restart cockpit.service && systemctl --user is-active cockpit.service"
 ```
 Expected: `active`
 
 - [ ] **Step 5: Verify Gretchen is serving updated code**
 ```bash
-ssh jared@10.0.0.8 "curl -s http://localhost:9100/zelda-frame.jsx | grep -c 'zIndex: 2'"
+ssh jared@192.0.2.8 "curl -s http://localhost:9100/zelda-frame.jsx | grep -c 'zIndex: 2'"
 ```
 Expected: `2`
 
@@ -858,14 +858,14 @@ git commit -m "feat: Windows launch.bat + stop.bat"
 All personal identifiers (IPs, names, vault paths) must be removed from anything shipped to Sam.
 
 - [ ] **Step 1: Fix ariel host in api.js**
-The current `api.js` has `ariel: 'http://10.0.0.78:8742'` (Jared's Bazza IP). Sam's LMF runs locally.
+The current `api.js` has `ariel: 'http://192.0.2.78:8742'` (Jared's Bazza IP). Sam's LMF runs locally.
 In `~/git/cockpit/hooks/api.js`, change:
 ```js
 const HOSTS = {
   marlin:   'http://localhost:7832',
   projects: 'http://localhost:7833',
   ttf:      'http://localhost:3000',
-  ariel:    'http://localhost:8742',   // was: 10.0.0.78:8742 (Jared's LAN IP)
+  ariel:    'http://localhost:8742',   // was: 192.0.2.78:8742 (Jared's LAN IP)
 };
 ```
 
