@@ -85,5 +85,5 @@ done
 
 echo ""
 echo "=== Package built at $OUT ==="
-echo "Entry point for Jason: setup.bat (double-click)"
+echo "Entry point for Sam: setup.bat (double-click)"
 echo "Next: copy $OUT to USB drive."

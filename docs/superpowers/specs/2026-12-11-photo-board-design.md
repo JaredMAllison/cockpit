@@ -11,7 +11,7 @@ field. The photos stay on their drive; it is viewed only while plugged in.
 
 ## Decisions (operator, 2026-12-11)
 
-- Choices: **Keep, Delete, Move to Marlin, Tori's**, plus a note per photo.
+- Choices: **Keep, Delete, Move to Marlin, Robin's**, plus a note per photo.
 - Behind the cockpit's login, on the WireGuard wall. (A password page on the
   house network was raised; the cockpit front already gives a password over TLS,
   reachable only on the tunnel, with no new port.)
@@ -30,7 +30,7 @@ field. The photos stay on their drive; it is viewed only while plugged in.
   outside the vault. Pressing a lit button again clears it.
 - **It never moves, renames or deletes.** Choices are applied in chat, after the
   operator approves the batch (marlin-adr-084 rule 3). Marlin's photos go to
-  `~/Documents/vault/images/` (marlin-adr-010); Tori's to a holding folder on her
+  `~/Documents/vault/images/` (marlin-adr-010); Robin's to a holding folder on her
   drive.
 - **Path safety.** An id is a path relative to the mount. It must resolve to
   exactly that literal path (no `..`, no symlink), inside the mount, to a regular
@@ -48,11 +48,11 @@ field. The photos stay on their drive; it is viewed only while plugged in.
 
 ```bash
 systemd-run --user --unit marlin-photo-board python3 -I ~/git/cockpit/photo_board/board.py \
-  --root /run/media/deck/<label> --bind 10.77.0.1 --port 7850
+  --root /run/media/deck/<label> --bind 198.51.100.1 --port 7850
 systemctl --user stop marlin-photo-board   # when done
 ```
 
-The cockpit needs `PHOTO_BOARD_URL=http://10.77.0.1:7850` in its environment
+The cockpit needs `PHOTO_BOARD_URL=http://198.51.100.1:7850` in its environment
 (floor_setup `[service.env]`).
 
 ## Known limits

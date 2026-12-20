@@ -1,8 +1,8 @@
-# Cockpit Bug Fixes + Jason USB Deployment Plan
+# Cockpit Bug Fixes + Sam USB Deployment Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Fix all remaining cockpit bugs, merge to main (pulling fixes to Jared's Gretchen service), then build and test a self-contained Windows USB deployment for Jason with PII stripped. **This is the pilot deployment of the Packaged Exobrain Product** (`[[packaged-exobrain-product]]`) — Jason is the first external recipient of a consumer-packaged Marlin/LMF stack.
+**Goal:** Fix all remaining cockpit bugs, merge to main (pulling fixes to Jared's Gretchen service), then build and test a self-contained Windows USB deployment for Sam with PII stripped. **This is the pilot deployment of the Packaged Exobrain Product** (`[[packaged-exobrain-product]]`) — Sam is the first external recipient of a consumer-packaged Marlin/LMF stack.
 
 **Architecture:** Two repos — `~/git/cockpit` (static JSX + Python HTTPServer) and `~/marlin` (Python webhook backends). USB package bundles cockpit + LMF orchestrator + Ollama Windows binary + embeddable Python + blank starter vault. All personal identifiers removed before packaging.
 
@@ -480,13 +480,13 @@ gh pr merge --squash --auto
 
 - [ ] **Step 4: Pull on Gretchen and restart cockpit service**
 ```bash
-ssh jared@10.0.0.8 "cd ~/git/cockpit && git pull && systemctl --user restart cockpit.service && systemctl --user is-active cockpit.service"
+ssh jared@192.0.2.8 "cd ~/git/cockpit && git pull && systemctl --user restart cockpit.service && systemctl --user is-active cockpit.service"
 ```
 Expected: `active`
 
 - [ ] **Step 5: Verify Gretchen is serving updated code**
 ```bash
-ssh jared@10.0.0.8 "curl -s http://localhost:9100/zelda-frame.jsx | grep -c 'zIndex: 2'"
+ssh jared@192.0.2.8 "curl -s http://localhost:9100/zelda-frame.jsx | grep -c 'zIndex: 2'"
 ```
 Expected: `2`
 
@@ -545,7 +545,7 @@ Create `~/git/cockpit/deploy/windows/build-usb.sh`:
 ```bash
 #!/usr/bin/env bash
 set -e
-OUT="${1:-/tmp/jason-usb}"
+OUT="${1:-/tmp/sam-usb}"
 echo "Building USB package to: $OUT"
 mkdir -p "$OUT"/{python,ollama/models,lmf,cockpit,vault}
 
@@ -570,7 +570,7 @@ cp -r ~/git/cockpit/deploy/windows/vault-starter/. "$OUT/vault/"
 
 echo ""
 echo "=== Package built at $OUT ==="
-echo "Next: copy to USB, then follow README-setup.txt on Jason's machine."
+echo "Next: copy to USB, then follow README-setup.txt on Sam's machine."
 ```
 
 ```bash
@@ -855,17 +855,17 @@ git commit -m "feat: Windows launch.bat + stop.bat"
 - Modify: `~/git/cockpit/deploy/windows/build-usb.sh` (exclusion list)
 - Audit: `~/lmf-ollama-obsidian/core/tools.config.yaml`
 
-All personal identifiers (IPs, names, vault paths) must be removed from anything shipped to Jason.
+All personal identifiers (IPs, names, vault paths) must be removed from anything shipped to Sam.
 
 - [ ] **Step 1: Fix ariel host in api.js**
-The current `api.js` has `ariel: 'http://10.0.0.78:8742'` (Jared's Bazza IP). Jason's LMF runs locally.
+The current `api.js` has `ariel: 'http://192.0.2.78:8742'` (Jared's Bazza IP). Sam's LMF runs locally.
 In `~/git/cockpit/hooks/api.js`, change:
 ```js
 const HOSTS = {
   marlin:   'http://localhost:7832',
   projects: 'http://localhost:7833',
   ttf:      'http://localhost:3000',
-  ariel:    'http://localhost:8742',   // was: 10.0.0.78:8742 (Jared's LAN IP)
+  ariel:    'http://localhost:8742',   // was: 192.0.2.78:8742 (Jared's LAN IP)
 };
 ```
 
@@ -939,14 +939,14 @@ This validates the package on Linux before the Windows test.
 
 - [ ] **Step 1: Build the USB package**
 ```bash
-bash ~/git/cockpit/deploy/windows/build-usb.sh /tmp/jason-usb
-ls /tmp/jason-usb/
+bash ~/git/cockpit/deploy/windows/build-usb.sh /tmp/sam-usb
+ls /tmp/sam-usb/
 ```
 Expected: `cockpit/ lmf/ ollama/ python/ vault/` directories present.
 
 - [ ] **Step 2: Confirm no PII in built package**
 ```bash
-grep -rn "jared\|Jared\|10\.0\.0\.\|Gretchen\|Marlin" /tmp/jason-usb/ \
+grep -rn "jared\|Jared\|10\.0\.0\.\|Gretchen\|Marlin" /tmp/sam-usb/ \
   --include="*.py" --include="*.yaml" --include="*.js" --include="*.jsx" --include="*.md" \
   | grep -v ".git"
 ```
@@ -954,15 +954,15 @@ Expected: no matches. If any found, fix in source and rebuild.
 
 - [ ] **Step 3: Create a test config**
 ```bash
-cp /tmp/jason-usb/lmf/deploy/windows/config-template.yaml /tmp/jason-usb/lmf/operator/config.yaml
-sed -i 's|C:\\\\Users\\\\YourName\\\\Documents\\\\vault|/tmp/jason-usb/vault|g' /tmp/jason-usb/lmf/operator/config.yaml
-sed -i 's|C:\\\\Users\\\\YourName\\\\AppData\\\\Local\\\\lmf-memory\\\\memory.db|/tmp/lmf-test-memory.db|g' /tmp/jason-usb/lmf/operator/config.yaml
+cp /tmp/sam-usb/lmf/deploy/windows/config-template.yaml /tmp/sam-usb/lmf/operator/config.yaml
+sed -i 's|C:\\\\Users\\\\YourName\\\\Documents\\\\vault|/tmp/sam-usb/vault|g' /tmp/sam-usb/lmf/operator/config.yaml
+sed -i 's|C:\\\\Users\\\\YourName\\\\AppData\\\\Local\\\\lmf-memory\\\\memory.db|/tmp/lmf-test-memory.db|g' /tmp/sam-usb/lmf/operator/config.yaml
 ```
 
 - [ ] **Step 4: Start LMF from USB directory**
 ```bash
-cd /tmp/jason-usb/lmf/core
-python3 orchestrator.py /tmp/jason-usb/vault &
+cd /tmp/sam-usb/lmf/core
+python3 orchestrator.py /tmp/sam-usb/vault &
 LMF_PID=$!
 sleep 3
 curl -s http://localhost:8742/health
@@ -971,7 +971,7 @@ Expected: `{"status": "ok"}` or similar JSON. Kill the process: `kill $LMF_PID`
 
 - [ ] **Step 5: Start cockpit from USB directory**
 ```bash
-cd /tmp/jason-usb/cockpit
+cd /tmp/sam-usb/cockpit
 COCKPIT_PORT=9101 python3 cockpit.py &
 COCK_PID=$!
 sleep 2
@@ -982,15 +982,15 @@ Expected: > 0 matches (HTML served correctly).
 
 - [ ] **Step 6: Confirm localhost-only HOSTS in cockpit**
 ```bash
-grep "HOSTS" /tmp/jason-usb/cockpit/hooks/api.js
+grep "HOSTS" /tmp/sam-usb/cockpit/hooks/api.js
 ```
 Expected: all values are `localhost` or `127.0.0.1`.
 
 ---
 
-### Task 15: Jason Windows deployment test
+### Task 15: Sam Windows deployment test
 
-Real-world test on Jason's machine with the physical USB.
+Real-world test on Sam's machine with the physical USB.
 
 - [ ] **Step 1: Copy package to USB drive**
 Find the USB mount point on the build machine:
@@ -1005,7 +1005,7 @@ bash ~/git/cockpit/deploy/windows/build-usb.sh "$USBD/lmf-cockpit"
 cp ~/git/cockpit/deploy/windows/{setup.bat,pull-models.bat,launch.bat,stop.bat,config-template.yaml,README-setup.txt} "$USBD/lmf-cockpit/"
 ```
 
-- [ ] **Step 2: On Jason's Windows machine — run setup.bat**
+- [ ] **Step 2: On Sam's Windows machine — run setup.bat**
 1. Plug in USB
 2. Download Python 3.12 embed zip + get-pip.py per README-setup.txt, place in `python\`
 3. Download `ollama.exe` per README-setup.txt, place in `ollama\`
@@ -1019,7 +1019,7 @@ Note: ~5.5GB, 20-40 min.
 
 - [ ] **Step 4: First launch**
 Run `launch.bat`
-First run opens config editor — set `vault_path` to `E:\lmf-cockpit\vault` (or copy vault to `C:\Users\Jason\Documents\vault` and point there)
+First run opens config editor — set `vault_path` to `E:\lmf-cockpit\vault` (or copy vault to `C:\Users\Sam\Documents\vault` and point there)
 Re-run `launch.bat`
 Expected: browser opens to `http://localhost:9100`
 

@@ -51,7 +51,7 @@ Current as of 2026-05-08. Post-TTF-iframe-swap landscape.
 - `config/default.json` — categories, colors, display name
 - `src/frontend/css/main.css` — visual theme
 - `src/frontend/js/canvas/` — balloon rendering, layout, animation
-Repo: `/home/jared/git/the-time-factory`
+Repo: `/home/operator/git/the-time-factory`
 
 ---
 

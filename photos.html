@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo board</title>
 <!-- Photo board (spec docs/superpowers/specs/2026-12-11-photo-board-design.md).
-     Sort the photos on the plugged-in drive: Keep, Delete, Move to Marlin, Tori's,
+     Sort the photos on the plugged-in drive: Keep, Delete, Move to Marlin, Partner's,
      plus a note. Choices are drafts; nothing on the drive changes until the
      operator approves the batch in chat. Plain JS, no markup from data. -->
 <style>
@@ -27,7 +27,7 @@
   .acts button.on[data-a=keep] { background: var(--move); color: var(--bg); }
   .acts button.on[data-a=delete] { background: var(--hostile); color: var(--bg); }
   .acts button.on[data-a=marlin] { background: var(--p1); color: var(--bg); }
-  .acts button.on[data-a=tori] { background: var(--body); color: var(--bg); }
+  .acts button.on[data-a=partner] { background: var(--body); color: var(--bg); }
   textarea { width: 100%; min-height: 44px; resize: vertical; font-size: 15px; }
   .saved { font-size: 12px; color: var(--dim); min-height: 14px; }
   #pager { display: flex; gap: 10px; justify-content: center; align-items: center; padding: 0 0 24px; }
@@ -47,7 +47,7 @@
     <option value="keep">keep</option>
     <option value="delete">delete</option>
     <option value="marlin">to Marlin</option>
-    <option value="tori">Tori's</option>
+    <option value="partner">Partner's</option>
     <option value="noted">with a note</option>
   </select>
   <button id="rescan" title="Look at the drive again">↻ rescan</button>
@@ -61,7 +61,7 @@
 (function () {
   const PAGE = 48;
   const ROOT = '/';   // no folder id starts with '/', so it can't collide
-  const ACTIONS = [['keep', 'KEEP'], ['delete', 'DELETE'], ['marlin', 'MOVE TO MARLIN'], ['tori', "TORI'S"]];
+  const ACTIONS = [['keep', 'KEEP'], ['delete', 'DELETE'], ['marlin', 'MOVE TO MARLIN'], ['partner', "PARTNER'S"]];
   const $ = (id) => document.getElementById(id);
   let items = [], drafts = {}, page = 0;
 
@@ -87,11 +87,11 @@
   }
 
   function counts() {
-    const c = { keep: 0, delete: 0, marlin: 0, tori: 0 };
+    const c = { keep: 0, delete: 0, marlin: 0, partner: 0 };
     // Only photos on the drive now: drafts for files moved or deleted since don't count.
     items.forEach(it => { const d = drafts[it.id]; if (d && d.action in c) c[d.action]++; });
-    const decided = c.keep + c.delete + c.marlin + c.tori;
-    $('counts').textContent = `${items.length} photos · ${items.length - decided} undecided · keep ${c.keep} · delete ${c.delete} · Marlin ${c.marlin} · Tori ${c.tori}`;
+    const decided = c.keep + c.delete + c.marlin + c.partner;
+    $('counts').textContent = `${items.length} photos · ${items.length - decided} undecided · keep ${c.keep} · delete ${c.delete} · Marlin ${c.marlin} · Partner ${c.partner}`;
   }
 
   async function save(id, patch, status) {

@@ -168,7 +168,7 @@ The parent frame remains visible at every level. Zooming out is always one gestu
 1. **Where do repos map to projects?** `~/git/ariel` ↔ `Projects/ariel-von-marlin.md` is obvious; several are not. Unmapped repos need a home in the Machine half rather than being dropped.
 2. **What is "roadmap position" mechanically?** Tier-1 projects have roadmap files; tiers 2–4 do not. The forward view may be thinner for most projects than the sketch implies.
 3. **Backup age source.** Whether the restic log is readable from the cockpit container, or needs an exporter.
-4. **Does Tori's cockpit (`:9200`) get one?** ADR-057 does not rule. The HUD-is-private argument from 2026-08-07 suggests per-operator maps, not a shared one.
+4. **Does Robin's cockpit (`:9200`) get one?** ADR-057 does not rule. The HUD-is-private argument from 2026-08-07 suggests per-operator maps, not a shared one.
 
 ---
 

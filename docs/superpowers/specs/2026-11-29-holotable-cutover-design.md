@@ -114,9 +114,9 @@ ttyd and Marlin behind the authenticated front: seeded with the host move.
    second operator's image.
 3. Build from the committed ref only, never the directory (the directory
    holds `.git`, worktrees and ledgers; amended after final review):
-   `git archive $SHA | docker build --label org.opencontainers.image.revision=$SHA -t git-cockpit:latest -t git-cockpit-tori:latest -`.
-   Then `docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-tori`
-   and `restart cockpit-auth cockpit-auth-tori` (nginx resolves its upstream
+   `git archive $SHA | docker build --label org.opencontainers.image.revision=$SHA -t git-cockpit:latest -t git-cockpit-robin:latest -`.
+   Then `docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-robin`
+   and `restart cockpit-auth cockpit-auth-robin` (nginx resolves its upstream
    once at start; a recreated container can change IP and give a 502).
 4. Verify on each port: `/` returns the holotable page, `/api/holotable`
    returns contacts, `/api/operator` names the right operator and ttyd port,
@@ -124,7 +124,7 @@ ttyd and Marlin behind the authenticated front: seeded with the host move.
    screen with Spellbook.
 
 **Rollback:** retag `pre-holotable` to `latest` for both images, then
-`docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-tori`
+`docker compose -f ~/git/docker-compose.yml up -d --no-build cockpit cockpit-robin`
 and restart both nginx fronts.
 
 ### 6. Docs
