@@ -2,6 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![JavaScript](https://img.shields.io/badge/javascript-ES6+-yellow.svg)](package.json)
+[![CI](https://github.com/JaredMAllison/cockpit/actions/workflows/ci.yml/badge.svg)](https://github.com/JaredMAllison/cockpit/actions/workflows/ci.yml)
 
 The holotable: one screen for the Marlin/LMF stack (marlin-adr-080). No panel switching, no build step.
 
