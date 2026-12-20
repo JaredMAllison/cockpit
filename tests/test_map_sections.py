@@ -122,9 +122,9 @@ def test_a_worker_error_is_short_in_brief_and_bounded_in_verbose():
 
 def test_waiting_tasks_are_not_overdue():
     # Operator, 2026-10-01: "Tasks in waiting should not count as overdue."
-    s = due_today(ctx(tasks=[task("Blocked on Fritz", "2026-09-20", status="waiting"), task("Mine", "2026-09-20")]))
+    s = due_today(ctx(tasks=[task("Blocked on Sam", "2026-09-20", status="waiting"), task("Mine", "2026-09-20")]))
     assert s.brief == "Nothing due today. One task overdue."
-    assert "Blocked on Fritz" not in s.verbose
+    assert "Blocked on Sam" not in s.verbose
 
 
 # --- Expected off (operator, 2026-10-01: no expiry; verbose always names them) ---
