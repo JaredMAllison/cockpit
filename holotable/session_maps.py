@@ -118,16 +118,25 @@ def read_map(map_id: str, text: str, resolve, route_of) -> dict:
     meta, body = _split(text)
     status = _status(meta)
     sections = {s: [] for s in SECTIONS}
+    extra, other = [], None  # headings outside the four, kept in order
     cur = None
     for line in body.split("\n"):
         if line.startswith("## "):
             cur = _section(line[3:])  # an unknown heading ends the section
+            other = None
+            if cur is None:
+                other = {"heading": line[3:].strip(), "lines": []}
+                extra.append(other)
             continue
-        if cur is None or not line.strip():
+        if (cur is None and other is None) or not line.strip():
             continue
         item = line[2:].strip() if line.startswith("- ") else line.strip()
         links = _links(item, resolve, route_of)
+        if cur is None:
+            other["lines"].append({"text": item, "links": links, "loose": False})
+            continue
         loose = status == "open" and cur in SWEPT and not any(l["id"] for l in links)
         sections[cur].append({"text": item, "links": links, "loose": loose})
     return {"id": map_id, "status": status, "started": meta.get("started"),
-            "updated": meta.get("updated"), "sections": sections}
+            "updated": meta.get("updated"), "sections": sections,
+            "extra": [x for x in extra if x["lines"]]}

@@ -318,7 +318,7 @@
     return rows;
   }
 
-  const api = { targetRows, SECTORS, SECTOR_LABEL, sectorArc, ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
+  const api = { targetRows, targetReason, SECTORS, SECTOR_LABEL, sectorArc, ORBIT, HASH_ORBIT, MIN_DOT_GAP, SEPARATE_PASSES, separate, shownMode, seededAngle, projectAnchor, engagementLayout, battleLayout, projectAnchors, ringRadius, styleFor, forecastText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Holo = Object.assign(root.Holo || {}, api);
 })(typeof window !== 'undefined' ? window : globalThis);
