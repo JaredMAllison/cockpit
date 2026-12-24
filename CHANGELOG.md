@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-24 — Reader: files beside the vault (PDF, images, text)
+
+- A note that names a file in `~/Documents/vault/` (`file_path:` or in its text) shows **OPEN <file>** at the top. PDFs open in the browser's own viewer, images fit the width, text shows as text. BACK returns to the note; TAB opens the file by itself; SAVE downloads it to the computer you're on. BROWSE lists the files under the notes, with the same filter.
+- `GET /api/files` and `GET /api/files/<id>`, read-only. Only `images/`, `emails/` and `packets/`, and only PDF, PNG, JPEG, GIF, WebP and plain text: HTML, SVG and saved emails can carry script. A link out of a folder is refused. The voice folder is never served.
+- `FILES_PATH` (default `~/Documents/vault`). In a container, mount only the three folders, read-only.
+- `holotable/files.py`, `holotable-ui/files.js`, `FileView` in `Holotable.jsx`.
+
 ## 2026-12-20 — Engagement: a "locked" state (red means behind *and* actionable now)
 
 - A target that would be off track but can't be acted on right now is **locked** instead of hostile: lavender, no pulse, 🔒 in the target list, counted apart on the forecast line (`· N LOCKED`). Can't act now means: `available_from` is in the future; the context includes `business-hours` and it's outside Mon–Fri 09:00–17:00 (no holiday list); or the next step is a `⏳` hold still inside its chase days (or the task is `waiting` inside them). The reason says when it opens.

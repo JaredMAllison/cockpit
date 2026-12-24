@@ -24,6 +24,7 @@ from statemap.map_sections import Context
 from holotable.assemble import build_holotable
 from holotable.links import build_link_index, load_notes
 from holotable.search import search as holotable_search
+from holotable.files import FileError, find_file, list_files
 from holotable.view import clean_view
 from holotable.inbox_feed import build_feed, mark_seen
 from holotable.vault_tree import build_tree, resolver as vault_resolver
@@ -37,6 +38,10 @@ PORT = int(os.environ.get("COCKPIT_PORT", "9100"))
 COCKPIT_ENV = os.environ.get("COCKPIT_ENV", "prod")
 STATIC = Path(__file__).resolve().parent
 VAULT = Path(os.environ.get("VAULT_PATH", Path.home() / "Documents/Obsidian/Marlin"))
+
+# Files the vault's notes point at (PDFs, images), kept outside it (marlin-adr-010).
+# Only the folders and types holotable/files.py allows are ever read from here.
+FILES = Path(os.environ.get("FILES_PATH", Path.home() / "Documents/vault"))
 
 _VAULT_WARNING = False
 
@@ -582,6 +587,23 @@ class CockpitHandler(BaseHTTPRequestHandler):
                 self._respond(404, b"Not found")
             return
 
+        # Files beside the vault, for the Reader: the list, or one file. Read-only.
+        if rel == "api/files":
+            code, ctype, body = _json(list_files(FILES))
+            self._respond(code, body, ctype)
+            return
+        if rel.startswith("api/files/"):
+            try:
+                target, ctype = find_file(FILES, unquote(rel[len("api/files/"):]))
+                body = target.read_bytes()
+            except FileError as e:
+                self._respond(e.status, str(e).encode())
+            except OSError:
+                self._respond(404, b"file not found")
+            else:
+                self._respond(200, body, ctype, {"X-Content-Type-Options": "nosniff"})
+            return
+
         # Never serve a dot segment: the tree and the image hold .git (history, backup refs)
         # and git-ignored ledgers. Same 404 as a missing file, so nothing is confirmed.
         if any(part.startswith(".") for part in rel.split("/")):
@@ -718,11 +740,13 @@ class CockpitHandler(BaseHTTPRequestHandler):
         else:
             self._respond(404, b"Not found")
 
-    def _respond(self, code, body, content_type="text/plain"):
+    def _respond(self, code, body, content_type="text/plain", extra=None):
         self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for name, value in (extra or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 

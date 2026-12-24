@@ -17,6 +17,8 @@ The top bar holds the mode switch, today's ADLs (click one when done; it goes th
 
 The Reader has **COPY TO** on note pages: **Clipboard** (the body without frontmatter, or the selection), **Outbox** (a new `Outbox/` note with a destination you type, the body or the selection, and a link back), **Map** (your words and a link, one line at the end of Open on an open session map; several open maps: you pick) and **Inbox** (your words and a link through the inbox contract, the selection quoted). Spec: LMF `specs/006-reader-copy-to`; route `POST /api/reader/copy`.
 
+The Reader also opens **files beside the vault** (PDF, images, text) that a note names, or from BROWSE: only `images/`, `emails/` and `packets/` under `FILES_PATH`, read-only.
+
 A task's intel panel has **SCAN**: it copies `/marlin-scan Tasks/<slug>.md` and puts Spellbook and the Reader side by side while the route is written.
 
 The holotable writes the vault in one place only, and only when the operator asks: **COPY TO** (a new Outbox note, an Inbox capture, or one appended map line; never an edit to an existing note). Every other write goes through Spellbook, the scan skill, Marlin's mode and `/done` endpoints, and plot-on-contact (fills an empty `goal_date` only). Write scope per surface: marlin-adr-045.

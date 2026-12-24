@@ -47,7 +47,7 @@ def test_page_loads_filters_after_model_and_before_the_shell(base):
     assert body.index("holotable-ui/model.js") < body.index("holotable-ui/filters.js") < body.index("holotable-ui/Holotable.jsx")
 
 
-@pytest.mark.parametrize("name", ["Holotable.jsx", "filters.js", "adls.js", "labels.js", "search.js"])
+@pytest.mark.parametrize("name", ["Holotable.jsx", "files.js", "filters.js", "adls.js", "labels.js", "search.js"])
 def test_page_never_uses_raw_html_injection(name):
     """Note text and project names are untrusted: render as text, never as markup."""
     src = (cockpit.STATIC / "holotable-ui" / name).read_text()
