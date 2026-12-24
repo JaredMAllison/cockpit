@@ -27,6 +27,7 @@ Layer rule, first match wins:
   unplotted  everything else
 """
 import math
+import re
 from datetime import date, datetime, timedelta
 from .projects import normalize_priority
 
@@ -108,6 +109,19 @@ def _lock(task: dict, steps: list[dict], today: date, hour: int | None, cfg: dic
 
 def _stamp(opens) -> str:
     return opens.strftime("%Y-%m-%d %H:%M") if isinstance(opens, datetime) else opens.isoformat()
+
+
+def _clock(raw):
+    """A task's start_time as 'HH:MM', or None. YAML reads an unquoted 14:00
+    as the base-60 number 840, so a bare number is minutes past midnight."""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})(?::\d{2})?", str(raw if raw is not None else "").strip())
+    if m:
+        hh, mm = int(m[1]), int(m[2])
+    elif str(raw).strip().isdigit():
+        hh, mm = divmod(int(str(raw).strip()), 60)
+    else:
+        return None
+    return f"{hh:02d}:{mm:02d}" if hh < 24 and mm < 60 else None
 
 
 def _priority(project_name: str, projects: list[dict]):
@@ -272,6 +286,7 @@ def classify(task: dict, steps: list[dict], unknowns: list[str], projects: list[
         "layer": layer,
         "label": task.get("title") or task.get("slug"),
         "date": goal.isoformat() if goal else None,
+        "start_time": _clock(task.get("start_time")),
         "trajectory": trajectory,
         "route": [dict(s, since=s["since"].isoformat() if s["since"] else None,
                        by=s["by"].isoformat() if s.get("by") else None) for s in steps],

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-24 — Phone page (look-only)
+
+- `/phone`: four banners, Map, Engagement, Battle plan, Reader. Opening one closes the others, and each closed banner still says one line (what's next, how many are red, the top project, the last note). Reads only: it has no way to write.
+- Map shows today's timed and untimed tasks, then the current session map. Engagement lists red first, then due, not broken down, waiting, on track; tap a task for its steps. Battle plan lists projects by priority. Reader searches notes and files in one box; a PDF opens in the phone's own viewer.
+- The open banner and note live in the address, so the phone's back button works. When the server can't be reached, the last answer stays with its time.
+- No Babel and no three.js on this page. `phone.html`, `holotable-ui/phone.js` (logic), `phone-page.js`, `phone.css`.
+- `/api/holotable` contacts carry `start_time` (`HH:MM` or null). `/api/sessionmaps/<id>` adds `extra`: headings outside the usual four, which were dropped before.
+
 ## 2026-12-24 — Reader: files beside the vault (PDF, images, text)
 
 - A note that names a file in `~/Documents/vault/` (`file_path:` or in its text) shows **OPEN <file>** at the top. PDFs open in the browser's own viewer, images fit the width, text shows as text. BACK returns to the note; TAB opens the file by itself; SAVE downloads it to the computer you're on. BROWSE lists the files under the notes, with the same filter.

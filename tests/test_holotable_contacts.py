@@ -26,7 +26,7 @@ def measures(c):
 
 def test_contact_has_exact_keys():
     c = run(task())
-    assert set(c) == {"id", "kind", "layer", "label", "date", "trajectory", "route",
+    assert set(c) == {"id", "kind", "layer", "label", "date", "start_time", "trajectory", "route",
                       "unknowns", "project", "move", "why"}
     assert c["id"] == "Tasks/t"
 

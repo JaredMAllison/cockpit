@@ -483,6 +483,8 @@ class CockpitHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         rel = self.path.split("?")[0].lstrip("/") or "holotable.html"  # the front page (marlin-adr-080)
+        if rel == "phone":
+            rel = "phone.html"  # the look-only phone page
 
         if rel == "api/health":
             results = []
