@@ -321,8 +321,9 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
   const readerRef = React.useRef(null);
   const browsing = !noteId || noteId === H.BROWSE;
   const mapping = H.isMapPage(noteId);
+  const filing = H.isFilePage(noteId);
   React.useEffect(() => {
-    if (browsing || mapping) return;
+    if (browsing || mapping || filing) return;
     let alive = true;
     const url = H.noteUrl('/api/vault/read', noteId, '.md');
     if (!url) { setState({ text: null, error: 'unresolved link: no note exists yet', links: [] }); return; }
@@ -338,7 +339,7 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
   // Same text keeps the same state (no re-render); a failed re-read keeps
   // what is showing. Never back to "reading…", so the scroll stays put.
   React.useEffect(() => {
-    const url = !browsing && !mapping && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
+    const url = !browsing && !mapping && !filing && refreshMs ? H.noteUrl('/api/vault/read', noteId, '.md') : null;
     if (!url) return;
     let alive = true;
     const t = setInterval(() => {
@@ -351,6 +352,7 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
 
   if (browsing) return <VaultBrowser onOpen={onOpen} canBack={canBack} onBack={onBack} onMap={onMap} />;
   if (mapping) return <SessionMapView mapId={H.mapIdOf(noteId)} onOpen={onOpen} onMap={onMap} canBack={canBack} onBack={onBack} onBrowse={onBrowse} />;
+  if (filing) return <FileView fileId={H.fileIdOf(noteId)} canBack={canBack} onBack={onBack} onBrowse={onBrowse} />;
   return (
     <div ref={readerRef} className="holo-scroll" style={{ height: '100%', overflowY: 'auto', padding: '40px 28px 28px', fontSize: 20, lineHeight: 1.35 }}>
       {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
@@ -362,6 +364,9 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
       <div style={{ color: C.dim, fontSize: 16, marginBottom: 10 }}>{noteId}</div>
       {state.error && <div style={{ color: C.hostile }}>{state.error}</div>}
       {state.text === null && !state.error && <div style={{ color: C.dim }}>reading…</div>}
+      {state.text !== null && H.filesIn(state.text).map(f => (
+        <button key={f} onClick={() => onOpen(H.filePage(f))} title={f} style={{ ...linkBtn, fontSize: 22, color: C.body }}>▣ OPEN {H.fileName(f)}</button>
+      ))}
       {state.text !== null && H.markdownBlocks(state.text).map((b, i) => {
         if (b.type === 'h') return <div key={i} style={{ color: C.move, fontSize: 30 - b.level * 2, margin: '14px 0 6px' }}>{b.text}</div>;
         if (b.type === 'step') return <div key={i} style={{ color: b.done ? C.dim : C.text, textDecoration: b.done ? 'line-through' : 'none' }}>{b.done ? '☑' : '☐'} {b.text}</div>;
@@ -381,6 +386,44 @@ function ReaderView({ noteId, onOpen, canBack, onBack, refreshMs, onBrowse, onMa
   );
 }
 
+// A file beside the vault: a PDF in the browser's own viewer, an image fitted
+// to the width, or plain text. It is fetched first, so a missing or refused
+// file says so in words instead of showing a broken frame.
+function FileView({ fileId, canBack, onBack, onBrowse }) {
+  const url = H.fileUrl(fileId);
+  const kind = H.fileKind(fileId);
+  const [state, setState] = React.useState({ src: null, text: null, error: null });
+  React.useEffect(() => {
+    let alive = true, src = null;
+    setState({ src: null, text: null, error: null });
+    fetch(url).then(async r => {
+      if (!r.ok) throw new Error((await r.text()) || `read failed (${r.status})`);
+      const got = kind === 'text' ? { text: await r.text(), src: null } : { text: null, blob: await r.blob() };
+      if (!alive) return;
+      if (got.blob) src = URL.createObjectURL(got.blob);
+      setState({ src, text: got.text, error: null });
+    }).catch(e => alive && setState({ src: null, text: null, error: e.message }));
+    return () => { alive = false; if (src) URL.revokeObjectURL(src); };
+  }, [url]);
+  const pad = { flex: 1, minHeight: 0, overflow: 'auto', padding: '0 28px 28px' };
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', paddingTop: 40, fontSize: 20 }}>
+      {canBack && <BackButton onClick={onBack} title="Back to the previous note" style={{ top: 8, left: 12 }} />}
+      <div style={{ position: 'absolute', zIndex: 3, top: 8, right: 14, display: 'flex', gap: 8 }}>
+        <a href={url} target="_blank" rel="noopener" title="Open in its own browser tab" style={{ ...chipBtn, textDecoration: 'none' }}>TAB</a>
+        <a href={url} download={H.fileName(fileId)} title="Save to this computer's Downloads" style={{ ...chipBtn, textDecoration: 'none' }}>SAVE</a>
+        {onBrowse && <button onClick={onBrowse} title="Browse the vault" style={chipBtn}>BROWSE</button>}
+      </div>
+      <div style={{ color: C.dim, fontSize: 16, padding: '0 28px 6px' }}>{fileId}</div>
+      {state.error && <div style={{ color: C.hostile, padding: '0 28px' }}>{state.error}</div>}
+      {!state.error && !state.src && state.text === null && <div style={{ color: C.dim, padding: '0 28px' }}>reading…</div>}
+      {state.src && kind === 'pdf' && <iframe src={state.src} title={H.fileName(fileId)} style={{ flex: 1, width: '100%', border: 'none', background: '#fff' }} />}
+      {state.src && kind === 'image' && <div className="holo-scroll" style={pad}><img src={state.src} alt={H.fileName(fileId)} style={{ maxWidth: '100%', display: 'block' }} /></div>}
+      {state.text !== null && <pre className="holo-scroll" style={{ ...pad, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'ui-monospace, monospace', fontSize: 15 }}>{state.text}</pre>}
+    </div>
+  );
+}
+
 const chipBtn = { fontFamily: FONT, fontSize: 16, padding: '1px 8px', cursor: 'pointer', background: C.bg, color: C.move, border: `1px solid ${C.edge}` };
 
 // The vault browser: folders of notes, newest first, opening in the Reader.
@@ -392,7 +435,9 @@ function VaultBrowser({ onOpen, canBack, onBack, onMap }) {
   const [open, setOpen] = React.useState(() => {
     try { return JSON.parse(localStorage.getItem('holotable-browse-open') || '{}') || {}; } catch { return {}; }
   });
+  const [files, setFiles] = React.useState([]);
   const load = React.useCallback(() => {
+    fetch('/api/files').then(r => (r.ok ? r.json() : { folders: [] })).then(d => setFiles(d.folders || [])).catch(() => setFiles([]));
     fetch('/api/vault/tree').then(r => { if (!r.ok) throw new Error(`tree failed (${r.status})`); return r.json(); })
       .then(d => setTree({ data: d, error: null })).catch(e => setTree({ data: null, error: e.message }));
   }, []);
@@ -426,6 +471,22 @@ function VaultBrowser({ onOpen, canBack, onBack, onMap }) {
             </button>
             {shown && f.notes.map(n => (
               <button key={n.id} onClick={() => onOpen(n.id)} title={n.id} style={{ ...linkBtn, paddingLeft: 22 }}>{n.name}</button>
+            ))}
+          </div>
+        );
+      })}
+      {files.length > 0 && <div style={{ color: C.dim, fontSize: 16, margin: '16px 0 4px' }}>FILES OUTSIDE THE VAULT</div>}
+      {files.map(f => {
+        const hits = q ? f.files.filter(x => x.id.toLowerCase().includes(q)) : f.files;
+        if (!hits.length) return null;
+        const key = `files:${f.path}`, shown = q || open[key];
+        return (
+          <div key={key}>
+            <button onClick={() => toggle(key)} style={{ ...linkBtn, color: C.text }}>
+              {shown ? '▾' : '▸'} {f.name} <span style={{ color: C.dim }}>({hits.length})</span>
+            </button>
+            {shown && hits.map(x => (
+              <button key={x.id} onClick={() => onOpen(H.filePage(x.id))} title={x.id} style={{ ...linkBtn, paddingLeft: 22 }}>{x.name}</button>
             ))}
           </div>
         );
